@@ -104,6 +104,11 @@ export function useAppData(tab: TabId) {
   const [fatalError, setFatalError] = useState<string>();
   const [partialErrors, setPartialErrors] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloadToken, setReloadToken] = useState(0);
+
+  const retryInitial = useCallback(() => {
+    setReloadToken((current) => current + 1);
+  }, []);
 
   const refreshNextSteps = useCallback(async () => {
     const data = await getJson<NextStepsResponse>(
@@ -204,7 +209,7 @@ export function useAppData(tab: TabId) {
         setPilot(snapshot.pilot);
         if (!snapshot.coreLoaded) {
           setFatalError(
-            "Could not load core data (briefing, timeline, sidecar). Check that the API is running."
+            "VitaSide could not read enough local data to build today’s brief. Make sure the local app is running, then try again."
           );
         } else {
           setPartialErrors(snapshot.failures);
@@ -222,7 +227,7 @@ export function useAppData(tab: TabId) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadToken]);
 
   useEffect(() => {
     if (!selectedPack) return;
@@ -311,6 +316,7 @@ export function useAppData(tab: TabId) {
     fatalError,
     partialErrors,
     loading,
+    retryInitial,
     refreshNextSteps,
     refreshActionLoop,
     refreshPilot,

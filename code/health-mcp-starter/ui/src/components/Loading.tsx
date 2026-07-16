@@ -2,18 +2,22 @@ import { Loader2 } from "lucide-react";
 
 export function Loading({ label = "Loading local patterns…" }: { label?: string }) {
   return (
-    <div className="loading">
+    <div className="loading" role="status" aria-live="polite">
       <Loader2 className="animate-spin" size={20} style={{ marginRight: 8 }} />
       <span>{label}</span>
     </div>
   );
 }
 
-export function ErrorBox({ message }: { message: string }) {
+export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="error-box" role="alert">
-      <strong>Something needs attention</strong>
+      <strong>Your local brief is unavailable</strong>
       <p>{message}</p>
+      <p className="error-reassurance">Your saved health data was not changed or uploaded.</p>
+      {onRetry && (
+        <button type="button" className="secondary" onClick={onRetry}>Try again</button>
+      )}
     </div>
   );
 }

@@ -1,26 +1,17 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
 import { WelcomeHero } from "./WelcomeHero";
 
 
 describe("WelcomeHero", () => {
-  it("leads with dated evidence and preserves observational semantics", () => {
-    const onPrimaryAction = vi.fn();
+  it("explains the data footprint and demo boundary before analysis", () => {
     render(
       <WelcomeHero
         displayName="Alex"
-        onPrimaryAction={onPrimaryAction}
-        nextStep={{
-          id: "log-mood",
-          priority: 1,
-          title: "Log mood",
-          detail: "Add one observation.",
-          action_label: "Add check-in",
-          tab: "capture",
-        }}
+        sidecar={{ name: "sleep-sidecar", expires_at: "2026-08-01", allowed_scopes: [], tools: [], audit: { entries: 0 } }}
         briefing={{
-          days_analyzed: 14,
+          data_footprint: { days_analyzed: 14, data_mode: "demo" },
           top_insights: [{
             headline: "Short sleep and low mood moved together",
             detail: "An observational pattern—not a forecast or diagnosis.",
@@ -31,12 +22,11 @@ describe("WelcomeHero", () => {
       />
     );
 
-    expect(screen.getByRole("heading", { name: /short sleep and low mood/i })).toBeVisible();
-    expect(screen.getByText(/not a forecast or diagnosis/i)).toBeVisible();
-    expect(screen.getByText("2026-07-14")).toBeVisible();
-    expect(screen.getByText("Observational")).toBeVisible();
-
-    fireEvent.click(screen.getByRole("button", { name: /add check-in/i }));
-    expect(onPrimaryAction).toHaveBeenCalledOnce();
+    expect(screen.getByRole("heading", { name: /alex/i })).toBeVisible();
+    expect(screen.getByText(/one grounded observation/i)).toBeVisible();
+    expect(screen.getByText("Sample preview")).toBeVisible();
+    expect(screen.getByText("14 days")).toBeVisible();
+    expect(screen.getByText("1")).toBeVisible();
+    expect(screen.getByText("Scoped and logged")).toBeVisible();
   });
 });

@@ -7,14 +7,19 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
+import tempfile
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List
 
 
 ROOT = Path(__file__).resolve().parent
-DATA_DIR = ROOT / "local-data"
+DATA_DIR = Path(
+    os.getenv("VITASIDE_LOCAL_DATA_DIR", str(ROOT / "local-data"))
+).expanduser().resolve()
 CONTEXT_PATH = DATA_DIR / "user_context.json"
+MAX_CONTEXT_BYTES = 1024 * 1024
 
 
 DEFAULT_CONTEXT: Dict[str, Any] = {
@@ -47,6 +52,27 @@ def _merge_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
     return merged
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Durably replace a private local file without exposing partial writes."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        path.parent.chmod(0o700)
+    except OSError:
+        pass
+    fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent, text=True)
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary_path.chmod(0o600)
+        os.replace(temporary_path, path)
+        path.chmod(0o600)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
 def load_context() -> Dict[str, Any]:
     if not CONTEXT_PATH.exists():
         return _merge_defaults({})
@@ -55,14 +81,17 @@ def load_context() -> Dict[str, Any]:
     except json.JSONDecodeError:
         backup = CONTEXT_PATH.with_suffix(".broken.json")
         CONTEXT_PATH.replace(backup)
-        return _merge_defaults({"recovered_from": str(backup)})
+        return _merge_defaults({"storage_recovery": "invalid_json_quarantined"})
 
 
 def save_context(data: Dict[str, Any]) -> Dict[str, Any]:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     context = _merge_defaults(data)
     context["updated_at"] = _now()
-    CONTEXT_PATH.write_text(json.dumps(context, ensure_ascii=False, indent=2), encoding="utf-8")
+    serialized = json.dumps(context, ensure_ascii=False, indent=2)
+    if len(serialized.encode("utf-8")) > MAX_CONTEXT_BYTES:
+        raise ValueError(f"User context exceeds {MAX_CONTEXT_BYTES} bytes")
+    _atomic_write_text(CONTEXT_PATH, serialized)
     return context
 
 
@@ -77,6 +106,8 @@ def update_profile(profile: Dict[str, Any]) -> Dict[str, Any]:
 def replace_list(kind: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
     if kind not in {"conditions", "medications", "goals"}:
         raise ValueError(f"Unsupported context list: {kind}")
+    if len(items) > 200:
+        raise ValueError(f"Too many {kind}; maximum is 200")
     context = load_context()
     normalized = []
     for item in items:
@@ -154,7 +185,7 @@ def write_context_note(context: Dict[str, Any] | None = None) -> Path:
     lines.extend(_markdown_items(context.get("goals", []), ["title", "target", "notes"]))
     lines += ["", "## Recent manual logs"]
     lines.extend(_markdown_items(context.get("manual_logs", [])[:20], ["date", "type", "text", "severity"]))
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _atomic_write_text(path, "\n".join(lines) + "\n")
     return path
 
 

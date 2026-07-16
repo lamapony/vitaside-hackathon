@@ -474,7 +474,14 @@ def collect_obsidian_notes(
             )
 
     if not events:
-        lane_meta["backend"] = lane_meta.get("backend") or "obsidian_io"
+        previous_backend = lane_meta.get("backend")
+        previous_status = lane_meta.get("status")
+        if previous_backend and previous_backend != "obsidian_io":
+            lane_meta["fallback_from"] = {
+                "backend": previous_backend,
+                "status": previous_status,
+            }
+        lane_meta["backend"] = "obsidian_io"
         files: List[Dict[str, Any]] = []
         for q in ("sleep", "stress", "сон"):
             files.extend(_obsidian_fallback_search(vault, q))

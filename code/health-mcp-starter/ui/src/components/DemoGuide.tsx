@@ -1,7 +1,6 @@
 /* VitaSide — DemoGuide.
  *
- * A dismissible "Judges' quick tour" panel shown on the Home page (and
- * re-openable via the "Demo tour" link in the sidebar). It tells judges exactly
+ * An opt-in "Judges' quick tour" panel opened from the sidebar. It tells judges exactly
  * what to look at and links to each key feature, so the demo is self-documenting
  * whether judges click through the deployed demo URL or watch the live pitch.
  */
@@ -9,7 +8,6 @@ import { useEffect, useState } from "react";
 import type { TabId } from "./Sidebar";
 import { ArrowRight, X, MapPin } from "lucide-react";
 
-const DISMISS_KEY = "vitaside_demo_guide_dismissed";
 const OPEN_EVENT = "vitaside:open-demo-guide";
 
 type Step = {
@@ -23,7 +21,7 @@ const STEPS: Step[] = [
   {
     n: 1,
     title: "This page — grounded insight + multi-source",
-    look: "Hero: real pattern (\"Stress → sleep…\") with a dated citation — not a guess. Below: \"Connected sources\" (6 local sources incl. doctor-prescribed device, proactive + Frame glasses vision) and the \"Frame glasses\" panel (8 lifestyle captures → doctor recommendation). \"Why not ChatGPT?\" = source-cited, not generated.",
+    look: "Start with the dated, observational insight; then review its timeline, next action, and compact evidence-source status without leaving the page.",
   },
   {
     n: 2,
@@ -65,13 +63,7 @@ export function DemoGuide({ onNavigate }: Props) {
   const [show, setShow] = useState(false);
 
   useEffect(() => {
-    try {
-      if (localStorage.getItem(DISMISS_KEY) !== "1") setShow(true);
-    } catch {
-      setShow(true);
-    }
     const handler = () => {
-      try { localStorage.removeItem(DISMISS_KEY); } catch { /* ignore */ }
       setShow(true);
       window.scrollTo({ top: 0, behavior: "smooth" });
     };
@@ -82,7 +74,6 @@ export function DemoGuide({ onNavigate }: Props) {
   if (!show) return null;
 
   function dismiss() {
-    try { localStorage.setItem(DISMISS_KEY, "1"); } catch { /* ignore */ }
     setShow(false);
   }
 

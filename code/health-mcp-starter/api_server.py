@@ -7,14 +7,22 @@ health parsing and analytics inside health-pattern-mcp.py.
 from __future__ import annotations
 
 import importlib.util
+import hashlib
+import json
+import logging
 import os
 from pathlib import Path
+import re
+import tempfile
+import time
 from typing import Any, Dict, List
+import uuid
 
-from fastapi import FastAPI, Query, UploadFile, File, Form  # type: ignore[import-not-found]
+from fastapi import FastAPI, Query, Request, UploadFile, File, Form  # type: ignore[import-not-found]
 from fastapi.middleware.cors import CORSMiddleware  # type: ignore[import-not-found]
-from fastapi.responses import FileResponse, JSONResponse  # type: ignore[import-not-found]
-from pydantic import BaseModel  # type: ignore[import-not-found]
+from fastapi.middleware.trustedhost import TrustedHostMiddleware  # type: ignore[import-not-found]
+from fastapi.responses import FileResponse, JSONResponse, Response  # type: ignore[import-not-found]
+from pydantic import BaseModel, StrictInt  # type: ignore[import-not-found]
 
 from user_context import (
     add_manual_log,
@@ -28,9 +36,30 @@ from user_context import (
 )
 from context_suggestions import apply_suggestions, diff_against_saved, extract_suggestions
 from next_steps import build_next_steps
+from app_config import load_settings
+from action_loop import (
+    close_observation,
+    get_action_loop,
+    get_action_loop_progress,
+    get_observation_history,
+    record_check_in,
+    start_recommendation,
+)
+from data_sources import build_pilot_sources_snapshot
+from pilot_protocol import (
+    build_pilot_calendar,
+    enroll_participant,
+    has_active_pilot_consent,
+    get_pilot_status,
+    withdraw_participant,
+)
 
 
 ROOT = Path(__file__).resolve().parent
+SETTINGS = load_settings()
+INSTANCE_ID = hashlib.sha256(str(ROOT).encode("utf-8")).hexdigest()[:16]
+_STARTED_AT = time.monotonic()
+_LOG = logging.getLogger("vitaside.api")
 os.environ.setdefault("OMI_VAULT_PATH", str(ROOT / "demo-data" / "vault"))
 os.environ.setdefault("VITASIDE_MANIFEST", str(ROOT / "sidecars/sleep-stress-sidecar/manifest.yaml"))
 
@@ -47,22 +76,70 @@ vita = _load_vita()
 
 app = FastAPI(
     title="VitaSide Local Dashboard API",
-    version="1.0",
+    version=SETTINGS.version,
     description="Local-only JSON API for the VitaSide dashboard.",
+)
+
+_LOCAL_ORIGIN_PATTERN = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=["localhost", "*.localhost", "127.0.0.1", "testserver"],
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:8787",
-        "http://127.0.0.1:8787",
-    ],
+    allow_origin_regex=_LOCAL_ORIGIN_PATTERN,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def reject_cross_origin_mutations(request: Request, call_next):
+    """Block browser CSRF against the local API while preserving CLI/MCP calls."""
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        origin = request.headers.get("origin")
+        if origin:
+            if re.fullmatch(_LOCAL_ORIGIN_PATTERN, origin) is None:
+                return JSONResponse(
+                    status_code=403,
+                    content={"error": "untrusted_origin", "message": "Mutating requests must originate locally."},
+                )
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def observe_requests(request: Request, call_next):
+    """Attach a correlation ID and emit one structured completion event."""
+    supplied_id = request.headers.get("x-request-id", "")
+    request_id = (
+        supplied_id
+        if re.fullmatch(r"[A-Za-z0-9._-]{1,64}", supplied_id)
+        else uuid.uuid4().hex
+    )
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        _LOG.exception(json.dumps({
+            "event": "http_request_failed",
+            "request_id": request_id,
+            "method": request.method,
+            "path": request.url.path,
+        }))
+        raise
+    response.headers["X-Request-ID"] = request_id
+    _LOG.info(json.dumps({
+        "event": "http_request_completed",
+        "request_id": request_id,
+        "method": request.method,
+        "path": request.url.path,
+        "status": response.status_code,
+        "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+    }))
+    return response
 
 
 class ExportRequest(BaseModel):
@@ -101,9 +178,28 @@ class ApplySuggestionsRequest(BaseModel):
     mode: str = "fill_empty"
 
 
+class ActionCheckInRequest(BaseModel):
+    status: str
+    note: str = ""
+
+
+class ActionCloseRequest(BaseModel):
+    decision: str = "reviewed"
+    reflection: str = ""
+    helpfulness_rating: StrictInt | None = None
+
+
+class PilotEnrollRequest(BaseModel):
+    local_health_data: bool = False
+    real_personal_data: bool = False
+    summary_export: bool = False
+    non_diagnostic: bool = False
+
+
 class ApiError(BaseModel):
     error: str
     message: str = ""
+    error_id: str = ""
     disclaimer: str = ""
 
 
@@ -115,6 +211,9 @@ _API_MODELS = (
     ManualLogRequest,
     SkinPhotoRequest,
     ApplySuggestionsRequest,
+    ActionCheckInRequest,
+    ActionCloseRequest,
+    PilotEnrollRequest,
     ApiError,
 )
 
@@ -136,10 +235,24 @@ API_ERROR_400 = {400: {"model": ApiError, "description": "Bad request"}}
 def _with_error(fn):
     try:
         return fn()
-    except Exception as exc:  # API boundary: return readable local errors to UI
+    except Exception as exc:
+        error_id = uuid.uuid4().hex[:12]
+        _LOG.exception("handler_error error_id=%s exception=%s", error_id, type(exc).__name__)
+        if isinstance(exc, ValueError):
+            status, code, safe_message = 400, "invalid_request", "Request could not be processed."
+        elif isinstance(exc, PermissionError):
+            status, code, safe_message = 403, "forbidden", "Operation is not permitted."
+        elif isinstance(exc, FileNotFoundError):
+            status, code, safe_message = 404, "not_found", "Resource not found."
+        else:
+            status, code, safe_message = 500, "internal_error", "Local processing failed. Check server logs."
         return JSONResponse(
-            status_code=500,
-            content={"error": type(exc).__name__, "message": str(exc)},
+            status_code=status,
+            content={
+                "error": code,
+                "message": str(exc) if SETTINGS.debug_errors else safe_message,
+                "error_id": error_id,
+            },
         )
 
 
@@ -153,10 +266,26 @@ def _latest_report(kind: str) -> str | None:
 def health() -> Dict[str, Any]:
     return {
         "ok": True,
-        "version": "1.0",
-        "root": str(ROOT),
-        "demo_vault": str(ROOT / "demo-data" / "vault"),
+        "status": "alive",
+        "version": SETTINGS.version,
+        "environment": SETTINGS.environment,
+        "build_sha": SETTINGS.build_sha,
+        "instance_id": INSTANCE_ID,
+        "uptime_seconds": round(time.monotonic() - _STARTED_AT, 1),
     }
+
+
+@app.get("/api/ready")
+def readiness():
+    checks = {
+        "vault": Path(os.environ["OMI_VAULT_PATH"]).is_dir(),
+        "manifest": Path(os.environ["VITASIDE_MANIFEST"]).is_file(),
+    }
+    ready = all(checks.values())
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={"ok": ready, "status": "ready" if ready else "not_ready", "checks": checks},
+    )
 
 
 @app.get("/api/briefing", responses=API_ERROR_500)
@@ -312,6 +441,122 @@ def next_steps(condition_id: str = Query(default="migraine")) -> Dict[str, Any]:
     return _with_error(build)
 
 
+def _action_briefing() -> Dict[str, Any]:
+    return vita.get_actionable_briefing()
+
+
+def _pilot_status() -> Dict[str, Any]:
+    sources: Dict[str, Any] = {"data_mode": "unknown", "sources": []}
+    if has_active_pilot_consent():
+        vault = vita._resolve_vault()
+        parsed = vita._scan_omi(120, tool="pilot_status")
+        data_mode = (
+            "explicit"
+            if "OMI_VAULT_PATH" in os.environ
+            else ("demo" if str(vault) == str(vita._DEMO_VAULT) else "auto")
+        )
+        sources = build_pilot_sources_snapshot(
+            vault,
+            scoped_parseable=len(parsed),
+            data_mode=data_mode,
+        )
+    return get_pilot_status(
+        sources,
+        get_action_loop_progress(),
+        get_observation_history(),
+    )
+
+
+@app.get("/api/action-loop", responses=API_ERROR_500)
+def action_loop_status() -> Dict[str, Any]:
+    return _with_error(lambda: get_action_loop(_action_briefing()))
+
+
+@app.post("/api/action-loop/start", responses={**API_ERROR_400, **API_ERROR_500})
+def action_loop_start() -> Dict[str, Any]:
+    return _with_error(lambda: start_recommendation(_action_briefing()))
+
+
+@app.post("/api/action-loop/check-in", responses={**API_ERROR_400, **API_ERROR_500})
+def action_loop_check_in(req: ActionCheckInRequest) -> Dict[str, Any]:
+    return _with_error(
+        lambda: record_check_in(_action_briefing(), status=req.status, note=req.note)
+    )
+
+
+@app.post("/api/action-loop/close", responses={**API_ERROR_400, **API_ERROR_500})
+def action_loop_close(req: ActionCloseRequest) -> Dict[str, Any]:
+    return _with_error(
+        lambda: close_observation(
+            _action_briefing(),
+            decision=req.decision,
+            reflection=req.reflection,
+            helpfulness_rating=req.helpfulness_rating,
+        )
+    )
+
+
+@app.get("/api/pilot", responses=API_ERROR_500)
+def pilot_status() -> Dict[str, Any]:
+    return _with_error(_pilot_status)
+
+
+@app.post("/api/pilot/enroll", responses={**API_ERROR_400, **API_ERROR_500})
+def pilot_enroll(req: PilotEnrollRequest) -> Dict[str, Any]:
+    def build() -> Dict[str, Any]:
+        enroll_participant(
+            local_health_data=req.local_health_data,
+            real_personal_data=req.real_personal_data,
+            summary_export=req.summary_export,
+            non_diagnostic=req.non_diagnostic,
+        )
+        return _pilot_status()
+
+    return _with_error(build)
+
+
+@app.post("/api/pilot/withdraw", responses={**API_ERROR_400, **API_ERROR_500})
+def pilot_withdraw() -> Dict[str, Any]:
+    def build() -> Dict[str, Any]:
+        withdraw_participant()
+        return _pilot_status()
+
+    return _with_error(build)
+
+
+@app.get("/api/pilot/evidence", responses={**API_ERROR_400, **API_ERROR_500})
+def pilot_evidence() -> Dict[str, Any]:
+    def build() -> Dict[str, Any]:
+        status = _pilot_status()
+        if not status.get("proof_ready"):
+            raise ValueError("Pilot proof is not ready")
+        return status["proof"]
+
+    return _with_error(build)
+
+
+@app.get(
+    "/api/pilot/reminders.ics",
+    response_class=Response,
+    responses={**API_ERROR_400, **API_ERROR_500},
+)
+def pilot_reminders():
+    def build():
+        if not has_active_pilot_consent():
+            raise ValueError("Pilot consent is required before creating reminders")
+        calendar = build_pilot_calendar(get_action_loop_progress())
+        return Response(
+            content=calendar,
+            media_type="text/calendar; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="vitaside-private-reminders.ics"',
+                "Cache-Control": "no-store",
+            },
+        )
+
+    return _with_error(build)
+
+
 @app.get("/api/journals")
 def journals_api() -> Dict[str, Any]:
     return _with_error(lambda: vita.list_journals())
@@ -376,10 +621,20 @@ def export_bundle(req: ExportRequest) -> Dict[str, Any]:
 
 @app.get("/api/reports/{filename}", responses=API_ERROR_404)
 def report_file(filename: str):
-    path = (ROOT / "out" / filename).resolve()
-    if not str(path).startswith(str((ROOT / "out").resolve())) or not path.exists():
+    path = _resolve_report_path(filename)
+    if path is None:
         return JSONResponse(status_code=404, content={"error": "not_found", "message": filename})
     return FileResponse(path)
+
+
+def _resolve_report_path(filename: str) -> Path | None:
+    output_root = (ROOT / "out").resolve()
+    path = (output_root / filename).resolve()
+    try:
+        path.relative_to(output_root)
+    except ValueError:
+        return None
+    return path if path.is_file() else None
 
 
 @app.get("/api/azure-contract")
@@ -409,9 +664,7 @@ def azure_enhance(req: AzureEnhanceRequest) -> Dict[str, Any]:
 
 
 
-import tempfile
-
-_SKIN_MAX_BYTES = 15 * 1024 * 1024  # 15 MB upload guard for skin photos
+_SKIN_MAX_BYTES = SETTINGS.skin_max_bytes
 
 
 @app.post("/api/analyze-skin-photo", responses={**API_ERROR_400, **API_ERROR_500})
@@ -430,28 +683,33 @@ async def analyze_skin_photo_api(
             },
         )
 
-    # Stream with a size guard so a huge upload cannot exhaust memory/disk.
-    content = await file.read()
-    if len(content) == 0:
-        return JSONResponse(
-            status_code=400,
-            content={"error": "empty file", "disclaimer": "No image content received."},
-        )
-    if len(content) > _SKIN_MAX_BYTES:
-        return JSONResponse(
-            status_code=400,
-            content={
-                "error": f"file too large (max {_SKIN_MAX_BYTES // (1024*1024)} MB)",
-                "disclaimer": "Use a smaller or compressed image.",
-            },
-        )
-
-    suffix = Path(file.filename or "photo.jpg").suffix or ".jpg"
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp_path = Path(tmp.name)
-        tmp.write(content)
-
+    suffix = Path(file.filename or "photo.jpg").suffix.lower()
+    if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+        suffix = ".img"
+    tmp_path: Path | None = None
     try:
+        total = 0
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp_path = Path(tmp.name)
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > _SKIN_MAX_BYTES:
+                    return JSONResponse(
+                        status_code=400,
+                        content={
+                            "error": f"file too large (max {_SKIN_MAX_BYTES // (1024*1024)} MB)",
+                            "disclaimer": "Use a smaller or compressed image.",
+                        },
+                    )
+                tmp.write(chunk)
+        if total == 0:
+            return JSONResponse(
+                status_code=400,
+                content={"error": "empty file", "disclaimer": "No image content received."},
+            )
         result = vita.analyze_skin_photo(
             image_path=str(tmp_path),
             user_consent=True,
@@ -464,15 +722,22 @@ async def analyze_skin_photo_api(
             return JSONResponse(status_code=400, content=result)
         return result
     except Exception as exc:  # noqa: BLE001 — never leak a stack trace to the client
+        error_id = uuid.uuid4().hex[:12]
+        _LOG.exception("skin_analysis_failed error_id=%s exception=%s", error_id, type(exc).__name__)
         return JSONResponse(
             status_code=500,
-            content={"error": "analysis_failed", "disclaimer": "Skin analysis could not complete."},
+            content={
+                "error": "analysis_failed",
+                "error_id": error_id,
+                "disclaimer": "Skin analysis could not complete.",
+            },
         )
     finally:
-        try:
-            tmp_path.unlink()
-        except Exception:  # noqa: BLE001
-            pass
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink()
+            except Exception:  # noqa: BLE001
+                pass
 
 @app.get("/api/multi-source")
 def multi_source() -> Dict[str, Any]:

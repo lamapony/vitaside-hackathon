@@ -2,8 +2,8 @@
 """
 VitaSide demo-data generator.
 
-Creates a realistic ~90-day Omi-style vault with PLANTED, explainable correlations so
-the live demo (analyze + simulate_whatif + report) always has rich, convincing data.
+Creates a deterministic ~90-day Omi-style vault with planted, explainable
+associations so the demo always has a stable evidence fixture.
 
 Planted ground-truth (so what-if simulations have something real to find):
   - late caffeine (evening)            -> poor sleep same night
@@ -23,6 +23,7 @@ from pathlib import Path
 
 SEED = 42
 DAYS = 90
+DEFAULT_END_DATE = datetime.date(2026, 6, 29)
 OUT_VAULT = Path(__file__).parent / "demo-data" / "vault"
 
 # English note fragments per signal (match the server's SIGNAL_PATTERNS regexes)
@@ -158,12 +159,41 @@ def build_day_signals(rng, day_idx, history):
     return frags, flags
 
 
+def _end_date() -> datetime.date:
+    raw = os.getenv("VITASIDE_DEMO_END_DATE")
+    if not raw:
+        return DEFAULT_END_DATE
+    try:
+        return datetime.date.fromisoformat(raw)
+    except ValueError as exc:
+        raise ValueError("VITASIDE_DEMO_END_DATE must use YYYY-MM-DD") from exc
+
+
+def _clear_generated_notes() -> None:
+    conversations = OUT_VAULT / "050 Daily Omi" / "Conversations"
+    if not conversations.exists():
+        return
+    for path in conversations.rglob("*.md"):
+        if "source: omi-demo" in path.read_text(encoding="utf-8", errors="ignore"):
+            path.unlink()
+    for directory in sorted(
+        (path for path in conversations.rglob("*") if path.is_dir()),
+        key=lambda path: len(path.parts),
+        reverse=True,
+    ):
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
+
+
 def main():
     rng = random.Random(SEED)
-    today = datetime.date.today()
-    start = today - datetime.timedelta(days=DAYS - 1)
+    end_date = _end_date()
+    start = end_date - datetime.timedelta(days=DAYS - 1)
     history = []
     written = 0
+    _clear_generated_notes()
 
     for i in range(DAYS):
         d = start + datetime.timedelta(days=i)

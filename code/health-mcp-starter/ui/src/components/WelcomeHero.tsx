@@ -1,5 +1,5 @@
 import { Briefing, NextStep, Sidecar } from "../api";
-import { Shield, Quote, Database } from "lucide-react";
+import { ArrowRight, ShieldCheck } from "lucide-react";
 
 type Props = {
   briefing?: Briefing;
@@ -21,60 +21,59 @@ export function WelcomeHero({ briefing, sidecar, displayName, nextStep, onPrimar
   const isDemo = footprint?.data_mode === "demo";
   const oneLiner = briefing?.one_liner ?? briefing?.top_insights?.[0]?.headline;
   const top = briefing?.top_insights?.[0];
+  const evidenceLabel = top?.low_quality_evidence
+    ? "Limited evidence"
+    : top?.high_confidence_insight
+      ? "Stronger evidence"
+      : "Observational";
+  const today = new Intl.DateTimeFormat("en", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  }).format(new Date());
 
   return (
     <div className="welcome-hero">
-      <div className="welcome-hero-inner">
-        <p className="welcome-greeting">{greeting(displayName)}</p>
-        <h1 className="welcome-headline">
-          {oneLiner ?? "Your health patterns — from your notes, not the internet"}
-        </h1>
-        <p className="welcome-sub">
-          VitaSide reads local notes and wearables, finds patterns over time, and helps you prepare for visits.
-          Not a diagnosis — a personal, citation-backed overview.
-        </p>
-
-        <div className="welcome-stats">
-          <div className="welcome-stat">
-            <strong>{days || "—"}</strong>
-            <span>days tracked</span>
-          </div>
-          <div className="welcome-stat">
-            <strong>{briefing?.top_insights?.length ?? 0}</strong>
-            <span>observations</span>
-          </div>
-          <div className="welcome-stat">
-            <strong>{footprint?.overlap_days ?? 0}</strong>
-            <span>overlap days</span>
-          </div>
-          {isDemo && (
-            <div className="welcome-stat demo">
-              <strong>Demo</strong>
-              <span>sample vault</span>
-            </div>
-          )}
+      <header className="briefing-header">
+        <div>
+          <p className="welcome-date">{today}</p>
+          <h1 className="welcome-greeting">{greeting(displayName)}.</h1>
+          <p className="welcome-sub">Your health evidence, distilled into the next useful decision.</p>
         </div>
-
-        <div className="welcome-trust">
-          <span><Shield size={14} /> Local-first</span>
-          <span><Quote size={14} /> Citation-backed</span>
-          <span><Database size={14} /> {sidecar?.name ?? "Sidecar"} active</span>
-        </div>
-
         {nextStep && onPrimaryAction && (
-          <button type="button" className="welcome-cta primary" onClick={onPrimaryAction}>
-            {nextStep.action_label || nextStep.title}
+          <button type="button" className="welcome-cta secondary" onClick={onPrimaryAction}>
+            {nextStep.action_label || nextStep.title} <ArrowRight size={16} />
           </button>
         )}
-      </div>
+      </header>
 
-      {top?.evidence_quote && (
-        <aside className="welcome-proof">
-          <p className="eyebrow">From your notes</p>
-          <blockquote>{top.evidence_quote}</blockquote>
-          {top.evidence_date && <p className="meta">{top.evidence_date}</p>}
-        </aside>
-      )}
+      <article className="primary-insight">
+        <div className="primary-insight-kicker">
+          <span><i /> Worth noticing</span>
+          <span>{days ? `${days}-day window` : "Latest evidence"}</span>
+        </div>
+        <h2>{oneLiner ?? "Your health patterns — from your notes, not the internet"}</h2>
+        <p className="primary-insight-detail">
+          {top?.detail ?? "VitaSide reads local notes and wearables, then surfaces dated, non-causal patterns for review."}
+        </p>
+        {top?.evidence_quote && <blockquote>{top.evidence_quote}</blockquote>}
+        <div className="primary-insight-meta">
+          <div className="evidence-facts">
+            <span><small>Tracked</small><strong>{days || "—"} days</strong></span>
+            <span><small>Observations</small><strong>{briefing?.top_insights?.length ?? 0}</strong></span>
+            <span><small>Evidence date</small><strong>{top?.evidence_date ?? "Dated notes"}</strong></span>
+          </div>
+          <span className={top?.low_quality_evidence ? "evidence-grade limited" : "evidence-grade"}>
+            {evidenceLabel}
+          </span>
+        </div>
+      </article>
+
+      <div className="briefing-trust">
+        <span><ShieldCheck size={14} /> Local-first</span>
+        <span>{sidecar?.name ?? "Scoped sidecar"} active</span>
+        {isDemo && <span className="demo-label">Sample data</span>}
+      </div>
     </div>
   );
 }

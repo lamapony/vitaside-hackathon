@@ -26,17 +26,15 @@ export function NextStepsPanel({ steps, onNavigate }: Props) {
   if (!steps.length) return null;
 
   return (
-    <section className="card">
-      <div className="card-header">
-        <div>
-          <p className="eyebrow">Next steps</p>
-          <div className="card-title">Recommended next steps</div>
-        </div>
+    <section className="next-steps-panel">
+      <div className="next-steps-heading">
+        <p className="eyebrow">Next best action</p>
+        <div className="card-title">What to do next</div>
       </div>
 
       <div className="next-step-list">
         {steps.map((step, index) => (
-          <div key={step.id} className="next-step-card">
+          <div key={step.id} className={index === 0 ? "next-step-card primary-step" : "next-step-card"}>
             <div className="next-step-row">
               <div className="step-index">{index + 1}</div>
               <div className="next-step-content">
@@ -44,16 +42,16 @@ export function NextStepsPanel({ steps, onNavigate }: Props) {
                   <span className="pill">{kindLabel(step.kind)}</span>
                   <strong>{step.title}</strong>
                 </div>
-                <div style={{ color: "var(--ink-2)", fontSize: 14, lineHeight: 1.45 }}>{step.detail}</div>
+                <div className="next-step-detail">{step.detail}</div>
                 {step.evidence_quote && (
-                  <div className="evidence" style={{ marginTop: 8, fontSize: 13 }}>
+                  <div className="evidence next-step-evidence">
                     {step.evidence_quote}
                   </div>
                 )}
                 <button
                   type="button"
                   onClick={() => onNavigate(step.tab as TabId)}
-                  className="action-link"
+                  className={index === 0 ? "next-step-action primary" : "action-link"}
                 >
                   {step.action_label} <ArrowRight size={14} />
                 </button>

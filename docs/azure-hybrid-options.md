@@ -23,7 +23,7 @@
 **Why it makes the project better**:
 - Current local analysis uses simple pandas/scipy + templates.
 - Azure OpenAI can turn raw patterns into rich, natural-language insights, explanations, and personalized advice.
-- Better "what-if" simulations with reasoning chains.
+- Better explanations of local historical contrasts without changing their non-causal meaning.
 - Generate doctor-friendly narratives from structured data.
 - Handle noisy Omi language better (summarization, entity extraction).
 
@@ -58,7 +58,7 @@
 **Why**:
 - Current correlations/anomalies are basic.
 - Host better time-series models (Prophet, LSTM, or AutoML) for:
-  - More accurate what-if forecasting
+  - Clearer uncertainty-aware summaries of local observational comparisons
   - Personalized baseline modeling
   - Anomaly detection with uncertainty
 - Train on user's historical data (or synthetic + fine-tune).

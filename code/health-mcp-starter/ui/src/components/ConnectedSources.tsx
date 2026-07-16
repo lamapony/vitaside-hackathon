@@ -19,7 +19,11 @@ const SOURCE_ICONS: Record<string, React.ReactNode> = {
   frame_glasses: <Glasses size={18} />,
 };
 
-export function ConnectedSources() {
+type Props = {
+  compact?: boolean;
+};
+
+export function ConnectedSources({ compact = false }: Props) {
   const [data, setData] = useState<MultiSourceResponse | null>(null);
 
   useEffect(() => {
@@ -35,7 +39,7 @@ export function ConnectedSources() {
   const total = sources.reduce((a, s) => a + (s.events || 0), 0);
 
   return (
-    <div className="card connected-sources">
+    <div className={compact ? "card connected-sources compact" : "card connected-sources"}>
       <div className="card-header">
         <div>
           <p className="eyebrow">Multi-source intelligence</p>
@@ -43,9 +47,11 @@ export function ConnectedSources() {
         </div>
         <span className="cs-total">{total} data points</span>
       </div>
-      <p className="card-lede">
-        Not just notes — unified patterns from all your personal sources. Every insight cites the source it came from.
-      </p>
+      {!compact && (
+        <p className="card-lede">
+          Not just notes — unified patterns from all your personal sources. Every insight cites the source it came from.
+        </p>
+      )}
 
       <div className="cs-grid">
         {sources.map((s) => (
@@ -71,10 +77,12 @@ export function ConnectedSources() {
         </div>
       )}
 
-      <div className="cs-local">
-        <Lock size={13} style={{ verticalAlign: -2, marginRight: 6 }} />
-        All sources processed locally. Connect new sources anytime via MCP tools.
-      </div>
+      {!compact && (
+        <div className="cs-local">
+          <Lock size={13} style={{ verticalAlign: -2, marginRight: 6 }} />
+          All sources processed locally. Connect new sources anytime via MCP tools.
+        </div>
+      )}
     </div>
   );
 }

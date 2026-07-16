@@ -35,9 +35,12 @@ def generate_doctor_view(
         for i in merge.get("merged_insights", [])
     ) or "<li>No Omi↔Apple overlap insights yet.</li>"
     whatif_rows = "".join(
-        f"<li>{_e(p.get('signal'))}: {_e(p.get('change_percent'))}% {_e(p.get('direction'))}</li>"
-        for p in whatif.get("projected_outcomes", [])
-    ) or "<li>Run what-if simulation for projections.</li>"
+        f"<li>{_e(p.get('signal'))}: observed difference "
+        f"{_e(p.get('rate_difference_percentage_points'))} percentage points; "
+        f"95% CI {_e(p.get('rate_difference_ci_95_percentage_points'))} pp; "
+        f"evidence {_e(p.get('evidence_grade', 'exploratory'))}</li>"
+        for p in (whatif.get("historical_contrasts") or whatif.get("projected_outcomes") or [])
+    ) or "<li>Not enough supported historical contrasts.</li>"
 
     problem_rows = "".join(f"<li>{_e(p)}</li>" for p in clinical.get("problem_list") or []) or "<li>Not entered in VitaSide context</li>"
     med_rows = "".join(f"<li>{_e(m)}</li>" for m in clinical.get("medications") or []) or "<li>None entered</li>"
@@ -89,8 +92,8 @@ th{{background:#f1f5f9}}
 <div class="section"><h2>Omi + Wearable Alignment</h2><ul>{merge_rows}</ul>
 <p class="meta">Overlap days: {merge.get('overlap_days', 0)}</p></div>
 
-<div class="section"><h2>What-If (patient scenario)</h2><ul>{whatif_rows}</ul>
-<p class="meta">Confidence: {whatif.get('confidence', '—')}</p></div>
+<div class="section"><h2>Historical sleep contrast</h2><ul>{whatif_rows}</ul>
+<p class="meta">Evidence completeness: {whatif.get('confidence', '—')}. Observational and non-causal; not a forecast.</p></div>
 
 {f'<div class="section"><h2>Flags for review</h2><ul>{flag_rows}</ul></div>' if flag_rows else ''}
 {f'<div class="section"><h2>Suggested visit questions</h2><ul>{q_rows}</ul></div>' if q_rows else ''}

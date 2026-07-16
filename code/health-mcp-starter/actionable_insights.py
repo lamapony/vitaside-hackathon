@@ -46,9 +46,13 @@ def build_actionable_briefing(
         low_q = bool(cite.get("low_quality_excerpt")) or (
             pc is not None and float(pc) < LOW_QUALITY_THRESHOLD
         )
+        support = c.get("support") or {}
         detail = (
-            f"In {len(ex_dates)}+ dated note chains, {_label(effect)} followed {_label(cause)} "
-            f"with {c.get('probability', 0)*100:.0f}% day-after rate (lift {c.get('lift_ratio')}×, confidence {c.get('confidence')})."
+            f"Observed in {support.get('exposure_days', len(ex_dates))} exposure days vs "
+            f"{support.get('control_days', 0)} control days: {_label(effect)} followed {_label(cause)} "
+            f"at {c.get('probability', 0)*100:.0f}% vs {c.get('base_probability', 0)*100:.0f}% "
+            f"(adjusted lift {c.get('lift_ratio')}×, evidence {c.get('evidence_grade', 'exploratory')}, "
+            f"FDR q={c.get('q_value')})."
         )
         if low_q:
             detail += " ⚠ Low parser confidence on cited excerpt — treat as exploratory."
@@ -60,8 +64,8 @@ def build_actionable_briefing(
             "evidence_quote": (cite.get("excerpt") or "")[:140],
             "evidence_parser_confidence": pc,
             "low_quality_evidence": low_q,
-            "high_confidence_insight": not low_q
-            and float(c.get("confidence") or 0) >= HIGH_CONFIDENCE_INSIGHT_THRESHOLD,
+            "high_confidence_insight": not low_q and bool(c.get("fdr_notable")),
+            "causal_interpretation": False,
             "action": f"Track whether reducing {_label(cause)} changes {_label(effect)} next week.",
             "why_not_llm": f"Grounded in {files} files / {days} days — LLM has no access to your Omi vault.",
         })
@@ -77,19 +81,23 @@ def build_actionable_briefing(
             "why_not_llm": "Cross-source merge on dates — ChatGPT cannot read your local Apple export + Omi files together.",
         })
 
-    for p in whatif.get("projected_outcomes", [])[:1]:
+    contrasts = whatif.get("historical_contrasts") or whatif.get("projected_outcomes") or []
+    for p in contrasts[:1]:
         based = whatif.get("based_on", {})
+        absolute_points = abs(float(p.get("rate_difference_percentage_points") or 0))
         insights.append({
             "rank": len(insights) + 1,
-            "headline": f"If sleep stabilizes: {_label(p.get('signal', ''))} may drop ~{abs(p.get('change_percent', 0)):.0f}%",
+            "headline": f"Historical sleep contrast: {_label(p.get('signal', ''))} differed by ~{absolute_points:.0f} percentage points",
             "detail": (
                 f"Based on {based.get('good_sleep_nights', 0)} good vs {based.get('poor_sleep_nights', 0)} poor sleep nights "
-                f"in your history (confidence {whatif.get('confidence')})."
+                f"in your history (95% CI {p.get('rate_difference_ci_95_percentage_points')} percentage points). Evidence is "
+                f"{p.get('evidence_grade', 'exploratory')}; this is an association, not a prediction."
             ),
             "evidence_date": (whatif.get("sources") or [{}])[0].get("cause_date", ""),
             "evidence_quote": (whatif.get("sources") or [{}])[0].get("excerpt", "")[:140],
             "action": "Use as a discussion starter — not a prescription.",
-            "why_not_llm": "Projection uses YOUR good/poor sleep periods — not population averages from training data.",
+            "why_not_llm": "Observed contrast uses YOUR good/poor sleep periods — not population averages from training data.",
+            "causal_interpretation": False,
         })
 
     if period_compare and period_compare.get("deltas"):
@@ -141,10 +149,15 @@ def build_actionable_briefing(
             if not any(i.get("headline", "").startswith(_label(top.get("cause", "")).title()) for i in insights[:3]):
                 insights.append({
                     "rank": len(insights) + 1,
-                    "headline": f"Strongest personal link: {_label(top.get('cause', ''))} → {_label(top.get('effect', ''))}",
+                    "headline": (
+                        f"Most supported personal link: {_label(top.get('cause', ''))} → {_label(top.get('effect', ''))}"
+                        if top.get("fdr_notable")
+                        else f"Exploratory pattern to track: {_label(top.get('cause', ''))} → {_label(top.get('effect', ''))}"
+                    ),
                     "detail": (
                         f"Composite score {top.get('composite_score')} "
-                        f"(consistency {top.get('consistency', 0):.0%}, lift {top.get('lift_ratio')}×)."
+                        f"(consistency {top.get('consistency', 0):.0%}, adjusted lift {top.get('lift_ratio')}×, "
+                        f"FDR q={top.get('q_value')})."
                     ),
                     "evidence_date": cite.get("date", ""),
                     "evidence_quote": (cite.get("excerpt") or "")[:140],
@@ -177,7 +190,7 @@ def build_actionable_briefing(
         "vs_generic_llm": [
             "Reads YOUR local Omi + Apple files — zero cloud upload",
             "Every pattern links to dated excerpts from your notes",
-            "What-if uses YOUR good/bad sleep history — not internet averages",
+            "Historical contrasts use YOUR good/bad sleep history — not internet averages",
             "Audit log proves exactly which files were read",
         ],
     }

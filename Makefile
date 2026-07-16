@@ -1,5 +1,5 @@
-# Repo-root shortcuts (frozen project).
-.PHONY: help install test pytest demo serve-ui pages mcp-config
+# Repo-root shortcuts.
+.PHONY: help install test pytest ci smoke demo serve-ui pilot pages mcp-config
 
 help:
 	@./scripts/vitaside help
@@ -13,11 +13,20 @@ test:
 pytest:
 	@./scripts/vitaside pytest
 
+ci:
+	@./scripts/vitaside ci
+
+smoke:
+	@./scripts/vitaside smoke
+
 demo:
 	@./scripts/vitaside demo
 
 serve-ui:
 	@./scripts/vitaside serve-ui
+
+pilot:
+	@./scripts/vitaside pilot "$(OMI_VAULT_PATH)"
 
 pages:
 	@./scripts/vitaside pages

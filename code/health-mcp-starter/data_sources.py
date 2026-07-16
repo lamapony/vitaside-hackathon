@@ -419,9 +419,9 @@ ANALYSIS_PIPELINE: List[Dict[str, Any]] = [
         "name": "Temporal correlations (lag 1–3d)",
         "name_ru": "Временные корреляции (lag 1–3 дня)",
         "inputs": ["timeseries"],
-        "outputs": ["temporal_correlations", "citations", "p_values"],
-        "mechanic": "Cause day → effect day+lag; rank by lift; enrich with excerpts; scipy binomial p-value",
-        "code": "_compute_temporal_correlations + add_pvalues + _enrich_correlations",
+        "outputs": ["temporal_correlations", "citations", "p_values", "q_values", "confidence_intervals"],
+        "mechanic": "Actual exposure/control counts at lag 1–3 days; Fisher exact p-values; Benjamini-Hochberg FDR; Wilson uncertainty intervals",
+        "code": "analytics_depth.compute_temporal_associations + _enrich_correlations",
     },
     {
         "step": 6,
@@ -446,11 +446,11 @@ ANALYSIS_PIPELINE: List[Dict[str, Any]] = [
     {
         "step": 8,
         "id": "whatif",
-        "name": "What-if simulation",
-        "name_ru": "What-if симуляция",
+        "name": "Historical sleep contrast",
+        "name_ru": "Историческое сравнение сна",
         "inputs": ["entries"],
-        "outputs": ["projected_outcomes", "confidence"],
-        "mechanic": "Compare day-after signal rates following good vs poor sleep nights in YOUR history",
+        "outputs": ["historical_contrasts", "uncertainty", "evidence_grade", "confidence"],
+        "mechanic": "Observational good-vs-poor sleep comparison with actual counts, uncertainty and FDR; explicitly non-causal and not a forecast",
         "code": "_simulate_whatif_core",
     },
     {
@@ -813,6 +813,44 @@ def build_sources_snapshot(
                 "Re-run analyze_lifestyle_patterns — overlap_days should increase",
             ],
         },
+    }
+
+
+def build_pilot_sources_snapshot(
+    vault: Path,
+    *,
+    scoped_parseable: int,
+    data_mode: str,
+) -> Dict[str, Any]:
+    """Build the minimal real-local source view needed by the field pilot.
+
+    Unlike the dashboard catalog, this avoids multi-lane discovery and returns
+    no data content. Paths are used only internally by the pilot's demo guard.
+    """
+    apple_xml = find_apple_export(vault)
+    google_export = find_google_export(vault)
+    return {
+        "data_mode": data_mode,
+        "sources": [
+            {
+                "id": "omi_vault",
+                "status": "connected" if scoped_parseable > 0 else "empty",
+                "resolved_path": str(vault),
+                "stats": {"scoped_parseable": scoped_parseable},
+            },
+            {
+                "id": "apple_health",
+                "status": "connected" if apple_xml else "missing",
+                "resolved_path": str(apple_xml) if apple_xml else None,
+                "stats": {"mode": "real" if apple_xml else "missing"},
+            },
+            {
+                "id": "google_health",
+                "status": "connected" if google_export else "missing",
+                "resolved_path": str(google_export) if google_export else None,
+                "stats": {"mode": "real" if google_export else "missing"},
+            },
+        ],
     }
 
 

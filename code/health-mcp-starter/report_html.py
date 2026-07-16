@@ -101,12 +101,14 @@ def generate_html_report(
     whatif = whatif or {}
     audit = audit or {}
     brief = brief or {}
-    projected = whatif.get("projected_outcomes", [])
+    contrasts = whatif.get("historical_contrasts") or whatif.get("projected_outcomes") or []
     whatif_html = "".join(
-        f'<li><strong>{_esc(p.get("signal"))}</strong>: {_esc(p.get("change_percent"))}% '
-        f'({_esc(p.get("direction"))})</li>'
-        for p in projected
-    ) or "<li>No projection run.</li>"
+        f'<li><strong>{_esc(p.get("signal"))}</strong>: observed difference '
+        f'{_esc(p.get("rate_difference_percentage_points"))} percentage points; '
+        f'95% CI {_esc(p.get("rate_difference_ci_95_percentage_points"))} pp; '
+        f'evidence {_esc(p.get("evidence_grade", "exploratory"))}</li>'
+        for p in contrasts
+    ) or "<li>Not enough supported historical contrasts.</li>"
 
     audit_html = (
         f'<p>Audit entries: <strong>{audit.get("entries", 0)}</strong> · '
@@ -155,14 +157,14 @@ def generate_html_report(
 <div class="grid">
   <div class="stat"><b>{analysis.get("unique_dates", 0)}</b> days</div>
   <div class="stat"><b>{len(analysis.get("temporal_correlations", []))}</b> correlations</div>
-  <div class="stat"><b>{whatif.get("confidence", "—")}</b> what-if conf.</div>
+  <div class="stat"><b>{whatif.get("confidence", "—")}</b> evidence completeness</div>
   <div class="stat"><b>{audit.get("entries", 0)}</b> audit events</div>
 </div>
 
 <section><h2>Timeline (last 21 days)</h2>{_timeline_rows(entries, max_days=21)}</section>
 <section><h2>Top Patterns</h2>{_pattern_cards(analysis.get("temporal_correlations", []))}</section>
-<section><h2>What-If Projection</h2><ul>{whatif_html}</ul>
-<p><small>{_esc(whatif.get("based_on", {}).get("method", ""))}</small></p></section>
+<section><h2>Historical sleep contrast</h2><ul>{whatif_html}</ul>
+<p><small>{_esc(whatif.get("based_on", {}).get("method", ""))}. Observational and non-causal; not a forecast.</small></p></section>
 <section><h2>Audit</h2>{audit_html}</section>
 <section class="disclaimer"><strong>Disclaimer:</strong> {_esc(disclaimer)}</section>
 </body>

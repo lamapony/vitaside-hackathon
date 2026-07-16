@@ -65,10 +65,16 @@ def build_obsidian_note(
     for q in questions.get("questions", []):
         lines.append(f"- [ ] **{q.get('topic')}**: {q.get('question')}")
 
-    if whatif.get("projected_outcomes"):
-        lines += ["", "## What-if note"]
-        for p in whatif["projected_outcomes"]:
-            lines.append(f"- {p.get('signal')}: {p.get('change_percent')}% ({p.get('direction')})")
+    contrasts = whatif.get("historical_contrasts") or whatif.get("projected_outcomes") or []
+    if contrasts:
+        lines += ["", "## Historical sleep contrast (exploratory, non-causal)"]
+        for p in contrasts:
+            lines.append(
+                f"- {p.get('signal')}: observed difference "
+                f"{p.get('rate_difference_percentage_points')} percentage points; "
+                f"95% CI {p.get('rate_difference_ci_95_percentage_points')} pp; "
+                f"evidence {p.get('evidence_grade', 'exploratory')}"
+            )
 
     if personal_baselines and personal_baselines.get("metrics"):
         lines += ["", "## Personal baselines (local SQLite)"]

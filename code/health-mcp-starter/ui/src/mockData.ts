@@ -11,6 +11,7 @@
  *  - confidence ~0.6, every claim cited to a dated excerpt, disclaimer on every output
  */
 import type {
+  ActionLoopResponse,
   Briefing,
   Timeline,
   TimelineEntry,
@@ -24,6 +25,7 @@ import type {
   ContextSuggestions,
   NextStepsResponse,
   NextStep,
+  PilotResponse,
   DataSourcesResponse,
   SmartAnalysis,
   Narrative,
@@ -60,6 +62,51 @@ function rnd(seed: number, n: number): number {
 }
 
 const today = () => daysAgo(0);
+
+function mockActionRecommendation(): NonNullable<ActionLoopResponse["recommendation"]> {
+  return {
+    id: "demo-stress-sleep-observation",
+    eligible: true,
+    headline: "High-stress days were followed by poorer sleep",
+    action: "Set aside a short wind-down after a high-stress day and note what follows.",
+    detail: "Your notes show a next-night difference. A seven-day check can make the pattern easier to discuss without assuming causality.",
+    duration_days: 7,
+    evidence: {
+      date: daysAgo(3),
+      quote: "Back-to-back meetings, felt wired and tense by evening. Slept badly and woke at 4am.",
+      parser_confidence: 0.89,
+      grade: "supported personal signal",
+      causal_interpretation: false,
+    },
+    reason: "Grounded in a dated personal excerpt; still observational and non-causal.",
+    disclaimer: "This is a personal observational exercise, not a diagnosis, prediction, or treatment recommendation. Do not change medication or clinical care here.",
+  };
+}
+
+let mutableActionLoop: ActionLoopResponse = {
+  active: null,
+  recommendation: mockActionRecommendation(),
+  history_count: 0,
+  cadence: { check_in: "daily", review_after_days: 7 },
+  privacy: { storage: "local_only", cloud_sync: false, path_exposed: false },
+  disclaimer: "This is a personal observational exercise, not a diagnosis, prediction, or treatment recommendation. Do not change medication or clinical care here.",
+};
+
+let mutablePilot: PilotResponse = {
+  phase: "not_enrolled",
+  participant: null,
+  progress: {
+    consent: false,
+    real_local_data: false,
+    observation_selected: false,
+    seven_day_elapsed: false,
+    checkins_recorded: 0,
+    helpfulness_recorded: false,
+  },
+  proof_ready: false,
+  target: { participants: 3, minimum_helpful: 2 },
+  privacy: { storage: "local_only", identity_collected: false, raw_data_exported: false },
+};
 
 /* ---------- timeline (90 days, deterministic patterns) ---------- */
 
@@ -616,6 +663,113 @@ export function mockPutUserContext(path: string, body: BodyInit | null | undefin
   return { context: mutableContext, summary: recomputeSummary(mutableContext) };
 }
 
+export function mockActionLoop(): ActionLoopResponse {
+  return mutableActionLoop;
+}
+
+export function mockPilot(): PilotResponse {
+  if (!mutablePilot.participant || mutablePilot.phase === "withdrawn") return mutablePilot;
+  return {
+    ...mutablePilot,
+    phase: "needs_real_data",
+    progress: {
+      ...mutablePilot.progress,
+      observation_selected: Boolean(mutableActionLoop.active || mutableActionLoop.history_count),
+      checkins_recorded: mutableActionLoop.active?.recorded_days ?? 0,
+    },
+  };
+}
+
+export function mockEnrollPilot(): PilotResponse {
+  mutablePilot = {
+    ...mutablePilot,
+    phase: "needs_real_data",
+    participant: {
+      id: "sample-participant",
+      enrolled_on: today(),
+      ends_on: daysAgo(-14),
+      days_remaining: 14,
+      withdrawn_on: null,
+    },
+    progress: { ...mutablePilot.progress, consent: true },
+  };
+  return mockPilot();
+}
+
+export function mockWithdrawPilot(): PilotResponse {
+  mutablePilot = {
+    ...mutablePilot,
+    phase: "withdrawn",
+    proof_ready: false,
+    proof: null,
+    participant: mutablePilot.participant
+      ? { ...mutablePilot.participant, withdrawn_on: today() }
+      : null,
+  };
+  return mutablePilot;
+}
+
+export function mockStartActionLoop(): ActionLoopResponse {
+  const recommendation = mutableActionLoop.recommendation ?? mockActionRecommendation();
+  if (!mutableActionLoop.active) {
+    mutableActionLoop = {
+      ...mutableActionLoop,
+      active: {
+        id: "demo-action-loop",
+        source_id: recommendation.id,
+        headline: recommendation.headline,
+        action: recommendation.action,
+        detail: recommendation.detail,
+        evidence: recommendation.evidence,
+        started_on: today(),
+        review_on: daysAgo(-7),
+        checkins: [],
+        status: "active",
+        day_number: 1,
+        completed_days: 0,
+        recorded_days: 0,
+        today_checkin: null,
+        prompt: "Did you try this small action today?",
+      },
+      recommendation: null,
+    };
+  }
+  return mutableActionLoop;
+}
+
+export function mockCheckInActionLoop(body: BodyInit | null | undefined): ActionLoopResponse {
+  if (!mutableActionLoop.active) return mutableActionLoop;
+  const parsed = parseBody(body);
+  const status = parsed.status === "not_today" ? "not_today" : "done";
+  const row = { date: today(), status } as const;
+  const checkins = [
+    ...mutableActionLoop.active.checkins.filter((item) => item.date !== today()),
+    row,
+  ];
+  mutableActionLoop = {
+    ...mutableActionLoop,
+    active: {
+      ...mutableActionLoop.active,
+      checkins,
+      completed_days: checkins.filter((item) => item.status === "done").length,
+      recorded_days: checkins.length,
+      today_checkin: row,
+      prompt: "Today's check-in is recorded. You can change it if needed.",
+    },
+  };
+  return mutableActionLoop;
+}
+
+export function mockCloseActionLoop(): ActionLoopResponse {
+  mutableActionLoop = {
+    ...mutableActionLoop,
+    active: null,
+    recommendation: mockActionRecommendation(),
+    history_count: mutableActionLoop.history_count + 1,
+  };
+  return mutableActionLoop;
+}
+
 /* ---------- dispatcher ---------- */
 
 export function mockFor(method: string, url: string, body?: BodyInit | null | undefined): unknown | undefined {
@@ -635,6 +789,8 @@ export function mockFor(method: string, url: string, body?: BodyInit | null | un
         case "/api/user-context": return mockUserContextResponse();
         case "/api/questions": return mockQuestions();
         case "/api/next-steps": return mockNextSteps(q.get("condition_id") ?? "migraine");
+        case "/api/action-loop": return mockActionLoop();
+        case "/api/pilot": return mockPilot();
         case "/api/smart": return mockSmart();
         case "/api/narrative": return mockNarrative();
         case "/api/clinical-summary": return mockClinicalSummary();
@@ -659,6 +815,11 @@ export function mockFor(method: string, url: string, body?: BodyInit | null | un
         case "/api/analyze-skin-photo": return mockSkinPhoto();
         case "/api/context-suggestions/apply": return mockApplySuggestions();
         case "/api/manual-logs": return mockAddManualLog(body);
+        case "/api/action-loop/start": return mockStartActionLoop();
+        case "/api/action-loop/check-in": return mockCheckInActionLoop(body);
+        case "/api/action-loop/close": return mockCloseActionLoop();
+        case "/api/pilot/enroll": return mockEnrollPilot();
+        case "/api/pilot/withdraw": return mockWithdrawPilot();
       }
     }
 

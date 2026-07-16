@@ -75,13 +75,14 @@ PY
 
 api_belongs_to_checkout() {
   "$PYTHON" - "$1" "$ROOT" <<'PY'
-import json, sys, urllib.request
+import hashlib, json, sys, urllib.request
 port, root = sys.argv[1], sys.argv[2]
 try:
     data = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1))
 except Exception:
     sys.exit(1)
-sys.exit(0 if data.get("root") == root else 2)
+expected = hashlib.sha256(root.encode("utf-8")).hexdigest()[:16]
+sys.exit(0 if data.get("instance_id") == expected else 2)
 PY
 }
 
@@ -109,19 +110,27 @@ if [[ "$UI_PORT" != "${VITASIDE_UI_PORT:-5173}" ]]; then
 fi
 
 cleanup() {
+  if [[ "${CLEANED_UP:-0}" -eq 1 ]]; then
+    return
+  fi
+  CLEANED_UP=1
   [[ "${REUSE_API:-0}" -eq 0 && -n "${API_PID:-}" ]] && kill "$API_PID" 2>/dev/null || true
   [[ -n "${UI_PID:-}" ]] && kill "$UI_PID" 2>/dev/null || true
+  [[ "${REUSE_API:-0}" -eq 0 && -n "${API_PID:-}" ]] && wait "$API_PID" 2>/dev/null || true
+  [[ -n "${UI_PID:-}" ]] && wait "$UI_PID" 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [[ "$REUSE_API" -eq 0 ]]; then
   echo "Starting VitaSide API on http://127.0.0.1:$API_PORT"
-  (cd "$ROOT" && "$PYTHON" -m uvicorn api_server:app --host 127.0.0.1 --port "$API_PORT") &
+  (cd "$ROOT" && exec "$PYTHON" -m uvicorn api_server:app --host 127.0.0.1 --port "$API_PORT") &
   API_PID=$!
 fi
 
 echo "Starting VitaSide UI on http://127.0.0.1:$UI_PORT"
-(cd "$UI" && npm run dev -- --port "$UI_PORT") &
+(cd "$UI" && exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port "$UI_PORT") &
 UI_PID=$!
 
 "$PYTHON" - <<PY

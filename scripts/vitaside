@@ -6,16 +6,19 @@ APP="$REPO_ROOT/code/health-mcp-starter"
 
 usage() {
   cat <<EOF
-VitaSide — frozen project CLI
+VitaSide — local-first health pattern CLI
 
 Usage: $(basename "$0") <command> [args...]
 
 Commands:
   install       venv + demo data + sidecar (./install.sh)
-  test          MVP acceptance suite (67 checks)
-  pytest        Unit tests (38 tests)
+  test          Acceptance and API contract suite
+  pytest        Python unit and integration tests
+  ci            Full production gate (backend, UI, architecture, coverage, smoke)
+  smoke         Start the local stack and probe live UI/API routes
   demo          Full CLI demo flow
   serve-ui      Local React dashboard + API
+  pilot         Validate a real private vault and start the 14-day pilot
   pages         Build GitHub Pages doctor demo → docs/
   mcp-config    Write mcp-config.local.json from sidecar manifest
   preflight     Pitch / demo preflight checks
@@ -25,6 +28,7 @@ Examples:
   $(basename "$0") install
   $(basename "$0") test
   $(basename "$0") serve-ui
+  $(basename "$0") pilot /path/to/private/vault
   $(basename "$0") pages
 
 Docs:  docs/AGENT-ONBOARDING.md  ·  STATUS.md
@@ -47,6 +51,7 @@ case "$cmd" in
     cd "$APP"
     export OMI_VAULT_PATH="$APP/demo-data/vault"
     export VITASIDE_MANIFEST="$APP/sidecars/sleep-stress-sidecar/manifest.yaml"
+    export VITASIDE_DISABLE_CODEBASE_MEMORY="${VITASIDE_DISABLE_CODEBASE_MEMORY:-1}"
     # shellcheck disable=SC1091
     source "$APP/scripts/venv-python.sh"
     exec "$PYTHON" test_mvp.py "$@"
@@ -55,9 +60,23 @@ case "$cmd" in
     cd "$APP"
     export OMI_VAULT_PATH="$APP/demo-data/vault"
     export VITASIDE_MANIFEST="$APP/sidecars/sleep-stress-sidecar/manifest.yaml"
+    export VITASIDE_DISABLE_CODEBASE_MEMORY="${VITASIDE_DISABLE_CODEBASE_MEMORY:-1}"
     # shellcheck disable=SC1091
     source "$APP/scripts/venv-python.sh"
     exec "$PYTHON" -m pytest tests/ -q "$@"
+    ;;
+  ci)
+    cd "$APP"
+    export OMI_VAULT_PATH="$APP/demo-data/vault"
+    export VITASIDE_MANIFEST="$APP/sidecars/sleep-stress-sidecar/manifest.yaml"
+    export VITASIDE_DISABLE_CODEBASE_MEMORY="${VITASIDE_DISABLE_CODEBASE_MEMORY:-1}"
+    # shellcheck disable=SC1091
+    source "$APP/scripts/venv-python.sh"
+    exec make ci PYTHON="$PYTHON" "$@"
+    ;;
+  smoke)
+    cd "$APP"
+    exec ./serve-ui.sh --smoke "$@"
     ;;
   demo)
     cd "$APP"
@@ -66,6 +85,81 @@ case "$cmd" in
   serve-ui)
     cd "$APP"
     exec ./serve-ui.sh "$@"
+    ;;
+  pilot)
+    pilot_mode="start"
+    case "${1:-}" in
+      --check-only)
+        pilot_mode="check"
+        shift
+        ;;
+      --smoke)
+        pilot_mode="smoke"
+        shift
+        ;;
+    esac
+    vault_input="${1:-${OMI_VAULT_PATH:-}}"
+    if [[ -z "$vault_input" || $# -gt 1 ]]; then
+      echo "Usage: $(basename "$0") pilot [--check-only|--smoke] /path/to/private/vault" >&2
+      exit 2
+    fi
+    if [[ ! -d "$vault_input" ]]; then
+      echo "Pilot vault must be an existing directory." >&2
+      exit 2
+    fi
+    vault="$(cd "$vault_input" && pwd -P)"
+    demo_vault="$(cd "$APP/demo-data/vault" && pwd -P)"
+    if [[ "$vault" == "$demo_vault" ]]; then
+      echo "Pilot rejected: bundled demo data cannot count as real participant data." >&2
+      exit 2
+    fi
+    case "$vault/" in
+      "$REPO_ROOT/"*)
+        echo "Pilot rejected: keep real health data outside the Git repository." >&2
+        exit 2
+        ;;
+    esac
+    omi_scope="$vault/050 Daily Omi"
+    if [[ ! -d "$omi_scope" ]]; then
+      echo "Pilot vault must contain a '050 Daily Omi' directory for scoped local reads." >&2
+      exit 2
+    fi
+    first_note="$(find "$omi_scope" -type f -name '*.md' -print -quit 2>/dev/null || true)"
+    if [[ -z "$first_note" ]]; then
+      echo "Pilot vault must contain at least one local Markdown note under '050 Daily Omi'." >&2
+      exit 2
+    fi
+
+    private_root="${VITASIDE_LOCAL_DATA_DIR:-$HOME/.local/share/vitaside-pilot}"
+    mkdir -p "$private_root"
+    private_root="$(cd "$private_root" && pwd -P)"
+    case "$private_root/" in
+      "$REPO_ROOT/"*)
+        echo "Pilot state directory must be outside the Git repository." >&2
+        exit 2
+        ;;
+    esac
+    chmod 700 "$private_root" 2>/dev/null || true
+    echo "Pilot preflight OK: real local Omi scope found; private state is outside Git."
+    if [[ "$pilot_mode" == "check" ]]; then
+      exit 0
+    fi
+
+    if [[ ! -x "$APP/.venv/bin/python" || ! -d "$APP/ui/node_modules" ]]; then
+      (cd "$APP" && ./setup.sh)
+    fi
+    export OMI_VAULT_PATH="$vault"
+    export VITASIDE_LOCAL_DATA_DIR="$private_root"
+    export VITASIDE_AUDIT_LOG="$private_root/audit.log"
+    export VITASIDE_SIDECAR_DIR="$private_root/sidecars"
+    export VITASIDE_MANIFEST="$VITASIDE_SIDECAR_DIR/sleep-stress-sidecar/manifest.yaml"
+    export VITASIDE_DISABLE_CODEBASE_MEMORY="${VITASIDE_DISABLE_CODEBASE_MEMORY:-1}"
+    cd "$APP"
+    ./issue-sidecar.sh sleep-stress-sidecar >/dev/null
+    if [[ "$pilot_mode" == "smoke" ]]; then
+      exec ./serve-ui.sh --smoke
+    fi
+    exec ./serve-ui.sh
     ;;
   pages)
     exec "$REPO_ROOT/scripts/build-github-pages.sh" "$@"

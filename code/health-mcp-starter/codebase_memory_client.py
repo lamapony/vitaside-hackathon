@@ -8,8 +8,40 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+
+_CIRCUIT_OPEN_UNTIL = 0.0
+_LAST_MCP_ERROR: Optional[Dict[str, Any]] = None
+
+
+def _env_int(name: str, default: int, *, minimum: int, maximum: int) -> int:
+    try:
+        value = int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        value = default
+    return max(minimum, min(maximum, value))
+
+
+def _record_failure(error: Dict[str, Any]) -> Dict[str, Any]:
+    global _CIRCUIT_OPEN_UNTIL, _LAST_MCP_ERROR
+    _LAST_MCP_ERROR = error
+    cooldown_seconds = _env_int(
+        "VITASIDE_CODEBASE_MEMORY_COOLDOWN_SECONDS",
+        60,
+        minimum=1,
+        maximum=3600,
+    )
+    _CIRCUIT_OPEN_UNTIL = time.monotonic() + cooldown_seconds
+    return error
+
+
+def _record_success() -> None:
+    global _CIRCUIT_OPEN_UNTIL, _LAST_MCP_ERROR
+    _CIRCUIT_OPEN_UNTIL = 0.0
+    _LAST_MCP_ERROR = None
 
 
 def default_mcp_command() -> str:
@@ -19,42 +51,81 @@ def default_mcp_command() -> str:
     )
 
 
-def _mcporter_call(tool: str, args: Dict[str, Any], *, timeout_ms: int = 60000) -> Dict[str, Any]:
+def _mcporter_call(
+    tool: str,
+    args: Dict[str, Any],
+    *,
+    timeout_ms: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Call the optional graph adapter without allowing it to break core flows."""
+    if os.getenv("VITASIDE_DISABLE_CODEBASE_MEMORY", "").strip().lower() in ("1", "true", "yes"):
+        return {"error": "codebase_memory_mcp_disabled"}
+    if time.monotonic() < _CIRCUIT_OPEN_UNTIL:
+        return {
+            "error": "codebase_memory_mcp_circuit_open",
+            "cause": (_LAST_MCP_ERROR or {}).get("error"),
+        }
+
+    timeout_ms = timeout_ms or _env_int(
+        "VITASIDE_CODEBASE_MEMORY_TIMEOUT_MS",
+        5000,
+        minimum=250,
+        maximum=60000,
+    )
     cmd = default_mcp_command()
     if not Path(cmd).expanduser().exists():
-        return {"error": "codebase_memory_mcp_missing", "path": cmd}
-    proc = subprocess.run(
-        [
-            "npx",
-            "--yes",
-            "mcporter",
-            "call",
-            "--stdio",
-            cmd,
-            tool,
-            "--timeout",
-            str(timeout_ms),
-            "--args",
-            json.dumps(args),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=max(5, timeout_ms // 1000 + 10),
-        cwd=str(Path(__file__).resolve().parent),
-    )
+        return _record_failure({"error": "codebase_memory_mcp_missing", "path": cmd})
+    try:
+        proc = subprocess.run(
+            [
+                "npx",
+                "--yes",
+                "mcporter",
+                "call",
+                "--stdio",
+                cmd,
+                tool,
+                "--timeout",
+                str(timeout_ms),
+                "--args",
+                json.dumps(args),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=max(2.0, timeout_ms / 1000 + 2.0),
+            cwd=str(Path(__file__).resolve().parent),
+        )
+    except subprocess.TimeoutExpired:
+        return _record_failure(
+            {
+                "error": "codebase_memory_mcp_timeout",
+                "tool": tool,
+                "timeout_ms": timeout_ms,
+            }
+        )
+    except OSError as exc:
+        return _record_failure(
+            {
+                "error": "codebase_memory_mcp_unavailable",
+                "tool": tool,
+                "message": str(exc)[:300],
+            }
+        )
     if proc.returncode != 0:
-        return {
+        return _record_failure({
             "error": "mcporter_failed",
             "stderr": (proc.stderr or "")[-500:],
             "stdout": (proc.stdout or "")[-500:],
-        }
+        })
     raw = (proc.stdout or "").strip()
     if not raw:
-        return {"error": "empty_response"}
+        return _record_failure({"error": "empty_response"})
     try:
-        return json.loads(raw)
+        result = json.loads(raw)
     except json.JSONDecodeError:
-        return {"error": "invalid_json", "raw": raw[:500]}
+        return _record_failure({"error": "invalid_json", "raw": raw[:500]})
+    _record_success()
+    return result
 
 
 def list_indexed_projects() -> List[Dict[str, Any]]:
@@ -122,11 +193,13 @@ def search_health_note_hits(
 ) -> Dict[str, Any]:
     project = resolve_project_for_vault(vault)
     if not project:
+        unavailable = _LAST_MCP_ERROR is not None
         return {
             "backend": "codebase_memory_mcp",
-            "status": "no_project",
+            "status": "unavailable" if unavailable else "no_project",
             "hits": [],
             "project": None,
+            **({"error": dict(_LAST_MCP_ERROR or {})} if unavailable else {}),
         }
     seen: set[str] = set()
     hits: List[Dict[str, Any]] = []
@@ -143,7 +216,8 @@ def search_health_note_hits(
             break
     return {
         "backend": "codebase_memory_mcp",
-        "status": "ok" if hits else "empty",
+        "status": "ok" if hits else ("unavailable" if _LAST_MCP_ERROR else "empty"),
         "project": project,
         "hits": hits,
+        **({"error": dict(_LAST_MCP_ERROR or {})} if not hits and _LAST_MCP_ERROR else {}),
     }

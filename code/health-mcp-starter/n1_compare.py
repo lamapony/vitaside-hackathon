@@ -6,6 +6,8 @@ import random
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
+from analytics_depth import binary_rate_comparison
+
 try:
     from scipy import stats as sp_stats
     HAS_SCIPY = True
@@ -77,20 +79,17 @@ def run_n1_compare(
     exp_outcomes = sum(1 for d in exposure_days if _outcome_on_date(by_date, d, outcome_signal, window_days))
     ctrl_outcomes = sum(1 for d in control_days if _outcome_on_date(by_date, d, outcome_signal, window_days))
 
-    exp_rate = exp_outcomes / len(exposure_days)
-    ctrl_rate = ctrl_outcomes / len(control_days)
-    lift = round(exp_rate / max(ctrl_rate, 0.01), 2)
-    risk_diff = round(exp_rate - ctrl_rate, 3)
-
-    p_value: Optional[float] = None
-    if HAS_SCIPY:
-        table = [[exp_outcomes, len(exposure_days) - exp_outcomes],
-                 [ctrl_outcomes, len(control_days) - ctrl_outcomes]]
-        try:
-            _, p_value = sp_stats.fisher_exact(table)
-            p_value = round(float(p_value), 4)
-        except Exception:
-            p_value = None
+    comparison = binary_rate_comparison(
+        exp_outcomes,
+        len(exposure_days),
+        ctrl_outcomes,
+        len(control_days),
+    )
+    exp_rate = comparison["group_a_rate"]
+    ctrl_rate = comparison["group_b_rate"]
+    lift = comparison["lift_ratio_adjusted"]
+    risk_diff = comparison["rate_difference"]
+    p_value = comparison["p_value"]
 
     ci_low, ci_high = _bootstrap_ci(
         exposure_days, control_days, by_date, outcome_signal, window_days, bootstrap_n
@@ -121,10 +120,19 @@ def run_n1_compare(
         "risk_difference": risk_diff,
         "lift_ratio": lift,
         "p_value": p_value,
-        "ci_95": {"low": ci_low, "high": ci_high},
+        "ci_95": comparison["rate_difference_ci_95"],
+        "bootstrap_ci_95": {"low": ci_low, "high": ci_high},
         "interpretation": interpretation,
         "example": example_exposure,
         "confidence": _confidence(len(exposure_days), len(control_days), p_value),
+        "evidence_grade": _confidence(len(exposure_days), len(control_days), p_value),
+        "estimate_type": "observational_within_person_association",
+        "causal_interpretation": False,
+        "limitations": [
+            "Exposure days were not randomized.",
+            "Outcome windows can overlap, so observations are not fully independent.",
+            "Time-varying factors may confound the comparison.",
+        ],
     }
 
 
@@ -153,8 +161,6 @@ def _bootstrap_ci(
 
 
 def _confidence(n_exp: int, n_ctrl: int, p_value: Optional[float]) -> str:
-    if n_exp >= 10 and n_ctrl >= 20 and p_value is not None and p_value < 0.05:
-        return "moderate"
     if n_exp >= 5 and n_ctrl >= 10:
         return "exploratory"
     return "low"

@@ -41,10 +41,14 @@ describe("ActionLoopCard", () => {
       />
     );
 
-    expect(screen.getByText("2026-07-12")).toBeVisible();
+    expect(screen.getByText(/dated source/i)).toHaveTextContent("2026-07-12");
     expect(screen.getByText(/local only/i)).toBeVisible();
+    expect(screen.getByText(/what vitaside noticed/i)).toBeVisible();
+    expect(screen.getByText(/one thing to try today/i)).toBeVisible();
+    expect(screen.getByText(/observed pattern · not causal/i)).toBeVisible();
+    expect(screen.getByText(/nothing is shared, changed, or sent automatically/i)).toBeVisible();
     expect(screen.getByText(/not a diagnosis or treatment recommendation/i)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: /start private 7-day observation/i }));
+    fireEvent.click(screen.getByRole("button", { name: /start private 7-day check/i }));
     expect(onStart).toHaveBeenCalledOnce();
   });
 
@@ -108,5 +112,23 @@ describe("ActionLoopCard", () => {
 
     expect(screen.queryByRole("button", { name: /start private/i })).not.toBeInTheDocument();
     expect(screen.getByText(/low parser confidence/i)).toBeVisible();
+  });
+
+  it("does not invent an action when no eligible evidence is available", () => {
+    const onOpenSources = vi.fn();
+    render(
+      <ActionLoopCard
+        state={{ ...base, recommendation: null }}
+        onStart={vi.fn()}
+        onCheckIn={vi.fn()}
+        onClose={vi.fn()}
+        onOpenSources={onOpenSources}
+      />
+    );
+
+    expect(screen.getByRole("heading", { name: /no safe action yet/i })).toBeVisible();
+    expect(screen.getByText(/will not fill the gap with a generic health tip/i)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /review connected data/i }));
+    expect(onOpenSources).toHaveBeenCalledOnce();
   });
 });

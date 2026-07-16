@@ -34,10 +34,33 @@ describe("PilotCard", () => {
     );
     const join = screen.getByRole("button", { name: /join local pilot/i });
     expect(join).toBeDisabled();
-    screen.getAllByRole("checkbox").forEach((checkbox) => fireEvent.click(checkbox));
+    const checkboxes = screen.getAllByRole("checkbox");
+    checkboxes.slice(0, 3).forEach((checkbox) => fireEvent.click(checkbox));
+    expect(join).toBeDisabled();
+    fireEvent.click(checkboxes[3]);
     expect(join).toBeEnabled();
     fireEvent.click(join);
     expect(onEnroll).toHaveBeenCalledOnce();
+  });
+
+  it("never lets sample data enroll as real personal evidence", () => {
+    const onOpenSources = vi.fn();
+    render(
+      <PilotCard
+        state={notEnrolled}
+        demoMode
+        onEnroll={vi.fn()}
+        onWithdraw={vi.fn()}
+        onOpenSources={onOpenSources}
+      />
+    );
+
+    expect(screen.getByText(/sample data/i)).toBeVisible();
+    expect(screen.getByText(/cannot join the pilot or count as personal evidence/i)).toBeVisible();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /join local pilot/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /see local data setup/i }));
+    expect(onOpenSources).toHaveBeenCalledOnce();
   });
 
   it("shows honest real-data progress and links to setup", () => {

@@ -58,9 +58,20 @@ export default function App() {
   const [tab, setTab] = useState<TabId>("dashboard");
   const [activeSignal, setActiveSignal] = useState("all");
   const [demoActive, setDemoActive] = useState(isDemoMode());
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
   const data = useAppData(tab);
 
   useEffect(() => subscribeDemoMode(() => setDemoActive(isDemoMode())), []);
+  useEffect(() => {
+    const markOnline = () => setOnline(true);
+    const markOffline = () => setOnline(false);
+    window.addEventListener("online", markOnline);
+    window.addEventListener("offline", markOffline);
+    return () => {
+      window.removeEventListener("online", markOnline);
+      window.removeEventListener("offline", markOffline);
+    };
+  }, []);
 
   const disclaimer = useMemo(
     () => data.briefing?.disclaimer
@@ -88,10 +99,15 @@ export default function App() {
 
       <div className="main-column">
         <DemoStatusStrip active={demoActive} forced={isForceDemo()} />
+        {!online && (
+          <div className="offline-strip" role="status">
+            You’re offline. Already loaded local data stays visible; no health data is being sent.
+          </div>
+        )}
         <main>
           {data.loading && tab === "dashboard" && <DashboardSkeleton />}
           {data.loading && tab !== "dashboard" && <Loading label="Loading your data…" />}
-          {data.fatalError && <ErrorBox message={data.fatalError} />}
+          {data.fatalError && <ErrorBox message={data.fatalError} onRetry={data.retryInitial} />}
           {data.error && pageErrorVisible && (
             <div className="notice-box" role="status">
               <strong>Part of this page didn't load</strong>
@@ -105,6 +121,7 @@ export default function App() {
             <Dashboard
               briefing={data.briefing}
               sidecar={data.sidecar}
+              demoMode={demoActive}
               context={data.userContext}
               nextSteps={data.nextStepsData?.steps ?? []}
               actionLoop={data.actionLoop}

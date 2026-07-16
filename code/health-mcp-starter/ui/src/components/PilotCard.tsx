@@ -6,6 +6,7 @@ import type { PilotResponse } from "../api";
 
 type Props = {
   state?: PilotResponse;
+  demoMode?: boolean;
   busy?: boolean;
   error?: string;
   onEnroll: () => void | Promise<void>;
@@ -13,9 +14,23 @@ type Props = {
   onOpenSources: () => void;
 };
 
-export function PilotCard({ state, busy = false, error, onEnroll, onWithdraw, onOpenSources }: Props) {
-  const [consents, setConsents] = useState([false, false, false]);
+export function PilotCard({ state, demoMode = false, busy = false, error, onEnroll, onWithdraw, onOpenSources }: Props) {
+  const [consents, setConsents] = useState([false, false, false, false]);
   if (!state) return null;
+
+  if (demoMode) {
+    return (
+      <section className="pilot-card demo-locked" aria-label="Private pilot preview">
+        <div className="pilot-kicker"><ShieldCheck size={14} /> Private pilot</div>
+        <h2>The pilot requires your own local data</h2>
+        <p>This page is using sample data. It cannot join the pilot or count as personal evidence.</p>
+        <button type="button" className="secondary pilot-primary" onClick={onOpenSources}>
+          See local data setup
+        </button>
+        <p className="pilot-privacy">Preview only · no participant record is created.</p>
+      </section>
+    );
+  }
 
   if (state.phase === "not_enrolled") {
     const labels = [

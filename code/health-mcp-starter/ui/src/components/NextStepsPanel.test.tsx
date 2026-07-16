@@ -33,4 +33,20 @@ describe("NextStepsPanel", () => {
     const { container } = render(<NextStepsPanel steps={[]} onNavigate={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("keeps additional paths behind progressive disclosure", () => {
+    render(
+      <NextStepsPanel
+        onNavigate={vi.fn()}
+        steps={[
+          { id: "one", priority: 1, title: "First path", detail: "First detail", action_label: "Open first", tab: "smart" },
+          { id: "two", priority: 2, title: "Second path", detail: "Second detail", action_label: "Open second", tab: "context" },
+          { id: "three", priority: 3, title: "Third path", detail: "Third detail", action_label: "Open third", tab: "datasources" },
+        ]}
+      />
+    );
+
+    expect(screen.getByText("First path")).toBeVisible();
+    expect(screen.getByText(/show 2 more options/i)).toBeVisible();
+  });
 });

@@ -37,6 +37,23 @@ export function ConnectedSources({ compact = false }: Props) {
   if (!data) return null;
   const sources = data.sources ?? [];
   const total = sources.reduce((a, s) => a + (s.events || 0), 0);
+  const visibleSources = compact ? sources.slice(0, 3) : sources;
+  const hiddenSources = compact ? sources.slice(3) : [];
+
+  const renderSource = (source: NonNullable<MultiSourceResponse["sources"]>[number]) => (
+    <div className={`cs-source${source.proactive ? " proactive" : ""}`} key={source.id}>
+      <div className="cs-source-icon">{SOURCE_ICONS[source.id] ?? <FileText size={18} />}</div>
+      <div className="cs-source-body">
+        <strong>{source.label}</strong>
+        <span className="meta">{source.events} events · {source.status}</span>
+      </div>
+      {source.proactive && (
+        <span className="cs-proactive-badge" title="Doctor-prescribed temporary device with proactive agent collection">
+          <Sparkles size={11} /> proactive
+        </span>
+      )}
+    </div>
+  );
 
   return (
     <div className={compact ? "card connected-sources compact" : "card connected-sources"}>
@@ -54,21 +71,15 @@ export function ConnectedSources({ compact = false }: Props) {
       )}
 
       <div className="cs-grid">
-        {sources.map((s) => (
-          <div className={`cs-source${s.proactive ? " proactive" : ""}`} key={s.id}>
-            <div className="cs-source-icon">{SOURCE_ICONS[s.id] ?? <FileText size={18} />}</div>
-            <div className="cs-source-body">
-              <strong>{s.label}</strong>
-              <span className="meta">{s.events} events · {s.status}</span>
-            </div>
-            {s.proactive && (
-              <span className="cs-proactive-badge" title="Doctor-prescribed temporary device with proactive agent collection">
-                <Sparkles size={11} /> proactive
-              </span>
-            )}
-          </div>
-        ))}
+        {visibleSources.map(renderSource)}
       </div>
+
+      {hiddenSources.length > 0 && (
+        <details className="cs-more">
+          <summary>Show {hiddenSources.length} more sources</summary>
+          <div className="cs-grid">{hiddenSources.map(renderSource)}</div>
+        </details>
+      )}
 
       {data.doctor_device_active && (
         <div className="cs-doctor-note">

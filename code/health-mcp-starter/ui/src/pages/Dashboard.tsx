@@ -8,11 +8,12 @@ import { ConnectedSources } from "../components/ConnectedSources";
 import { FrameGlasses } from "../components/FrameGlasses";
 import { SignalTrendChart } from "../components/SignalTrendChart";
 import type { TabId } from "../components/Sidebar";
-import { Activity, ArrowRight, User } from "lucide-react";
+import { Activity, ArrowRight, ChevronDown, ShieldCheck, User } from "lucide-react";
 
 type Props = {
   briefing?: Briefing;
   sidecar?: Sidecar;
+  demoMode?: boolean;
   context?: UserContext;
   nextSteps: NextStep[];
   actionLoop?: ActionLoopResponse;
@@ -45,6 +46,7 @@ function profileCompleteness(context?: UserContext) {
 export function Dashboard({
   briefing,
   sidecar,
+  demoMode = false,
   context,
   nextSteps,
   actionLoop,
@@ -67,7 +69,6 @@ export function Dashboard({
   const profile = context?.profile;
   const completeness = profileCompleteness(context);
   const isNewUser = !profile?.display_name && pendingSuggestions > 0;
-  const primaryStep = nextSteps[0];
 
   return (
     <section className="dashboard-page fade-in">
@@ -76,8 +77,16 @@ export function Dashboard({
         briefing={briefing}
         sidecar={sidecar}
         displayName={profile?.display_name}
-        nextStep={primaryStep}
-        onPrimaryAction={primaryStep ? () => onNavigate(primaryStep.tab as TabId) : undefined}
+      />
+
+      <ActionLoopCard
+        state={actionLoop}
+        busy={actionLoopBusy}
+        error={actionLoopError}
+        onStart={onStartAction}
+        onCheckIn={onCheckInAction}
+        onClose={onCloseAction}
+        onOpenSources={() => onNavigate("datasources")}
       />
 
       {isNewUser && (
@@ -95,7 +104,7 @@ export function Dashboard({
         </div>
       )}
 
-      <div className="dashboard-workspace">
+      <div className="dashboard-workspace" aria-label="Supporting evidence and optional next steps">
         <div className="dashboard-evidence">
           {timelineEntries.length > 0 && (
             <section className="trend-section">
@@ -135,28 +144,10 @@ export function Dashboard({
             </section>
           )}
 
-          <FrameGlasses compact />
         </div>
 
-        <aside className="dashboard-rail">
-          <PilotCard
-            state={pilot}
-            busy={pilotBusy}
-            error={pilotError}
-            onEnroll={onEnrollPilot}
-            onWithdraw={onWithdrawPilot}
-            onOpenSources={() => onNavigate("datasources")}
-          />
-          <ActionLoopCard
-            state={actionLoop}
-            busy={actionLoopBusy}
-            error={actionLoopError}
-            onStart={onStartAction}
-            onCheckIn={onCheckInAction}
-            onClose={onCloseAction}
-          />
+        <aside className="dashboard-rail" aria-label="Optional next steps">
           <NextStepsPanel steps={nextSteps} onNavigate={onNavigate} />
-          <ConnectedSources compact />
 
           <div className="card profile-card">
             <div className="card-header">
@@ -185,6 +176,29 @@ export function Dashboard({
           </div>
         </aside>
       </div>
+
+      <details className="dashboard-more">
+        <summary>
+          <span><ShieldCheck size={17} /> Explore data, devices, and the private pilot</span>
+          <span>Optional <ChevronDown size={16} /></span>
+        </summary>
+        <p className="dashboard-more-intro">
+          These tools add context, but they are not required for today’s check. Open them when you want to inspect sources or join a real-data pilot.
+        </p>
+        <div className="dashboard-more-grid">
+          <ConnectedSources compact />
+          <FrameGlasses compact />
+          <PilotCard
+            state={pilot}
+            demoMode={demoMode}
+            busy={pilotBusy}
+            error={pilotError}
+            onEnroll={onEnrollPilot}
+            onWithdraw={onWithdrawPilot}
+            onOpenSources={() => onNavigate("datasources")}
+          />
+        </div>
+      </details>
     </section>
   );
 }

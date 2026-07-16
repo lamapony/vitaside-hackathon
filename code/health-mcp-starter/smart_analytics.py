@@ -340,20 +340,22 @@ def rank_correlations_smarter(
                 recency = 0.5
 
         lift = c.get("lift_ratio", 1)
-        pval = c.get("p_value")
-        sig_bonus = 0.15 if pval is not None and pval < 0.05 else 0
+        q_value = c.get("q_value")
+        fdr_notable = q_value is not None and q_value <= 0.10
+        evidence_multiplier = 1.0 if fdr_notable else 0.65
 
-        composite = (
+        composite = evidence_multiplier * (
             0.35 * min(lift / 3, 1)
             + 0.30 * consistency
             + 0.20 * recency
             + 0.15 * c.get("confidence", 0.5)
-            + sig_bonus
         )
         row["consistency"] = round(consistency, 3)
         row["recency_score"] = round(recency, 3)
         row["composite_score"] = round(composite, 3)
         row["cause_day_count"] = len(cause_days)
+        row["fdr_notable"] = fdr_notable
+        row["evidence_grade"] = c.get("evidence_grade", "exploratory")
         ranked.append(row)
 
     ranked.sort(key=lambda x: x["composite_score"], reverse=True)

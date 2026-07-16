@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -69,3 +70,49 @@ def test_search_health_note_hits_uses_mocked_mcporter(demo_vault: Path):
     assert out["status"] == "ok"
     assert out["project"] == "demo-proj"
     assert len(out["hits"]) >= 1
+
+
+def test_mcporter_timeout_opens_circuit_and_returns_error(monkeypatch: pytest.MonkeyPatch):
+    import codebase_memory_client as cmc
+
+    monkeypatch.delenv("VITASIDE_DISABLE_CODEBASE_MEMORY", raising=False)
+    monkeypatch.setattr(cmc, "_CIRCUIT_OPEN_UNTIL", 0.0)
+    monkeypatch.setattr(cmc, "_LAST_MCP_ERROR", None)
+    monkeypatch.setattr(cmc, "default_mcp_command", lambda: __file__)
+    run = patch.object(
+        cmc.subprocess,
+        "run",
+        side_effect=subprocess.TimeoutExpired(cmd=["npx", "mcporter"], timeout=1),
+    )
+    with run as mocked_run:
+        first = cmc._mcporter_call("search_graph", {}, timeout_ms=250)
+        second = cmc._mcporter_call("search_graph", {}, timeout_ms=250)
+
+    assert first["error"] == "codebase_memory_mcp_timeout"
+    assert second["error"] == "codebase_memory_mcp_circuit_open"
+    assert mocked_run.call_count == 1
+
+
+def test_obsidian_fallback_survives_optional_adapter_timeout(
+    demo_vault: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import codebase_memory_client as cmc
+    import multi_source_collector as msc
+
+    monkeypatch.setattr(cmc, "_CIRCUIT_OPEN_UNTIL", 0.0)
+    monkeypatch.setattr(cmc, "_LAST_MCP_ERROR", None)
+    monkeypatch.setattr(cmc, "default_mcp_command", lambda: __file__)
+    monkeypatch.setenv("VITASIDE_CODEBASE_MEMORY_PROJECT", "demo-project")
+    monkeypatch.delenv("VITASIDE_DISABLE_CODEBASE_MEMORY", raising=False)
+    with patch.object(
+        cmc.subprocess,
+        "run",
+        side_effect=subprocess.TimeoutExpired(cmd=["npx", "mcporter"], timeout=1),
+    ):
+        events, lane = msc.collect_obsidian_notes(demo_vault, use_codebase_memory=True)
+
+    assert events
+    assert lane["backend"] == "obsidian_io"
+    assert lane["status"] == "ok"
+    assert lane["fallback_from"]["backend"] == "codebase_memory_mcp"

@@ -36,7 +36,15 @@ from apple_merge import parse_daily, merge_with_omi
 from anonymize import anonymize_text, anonymize_citations
 from visit_questions import generate_visit_questions as build_visit_questions
 from export_obsidian import build_obsidian_note, PP01_PAIN_POINT_CITATION
-from analytics_depth import add_pvalues, apply_fdr, weekly_summary, compare_periods as compare_periods_analysis
+from analytics_depth import (
+    compute_temporal_associations,
+    weekly_summary,
+    compare_periods as compare_periods_analysis,
+)
+from historical_contrasts import (
+    compute_historical_sleep_contrasts,
+    evidence_completeness,
+)
 from clinical_summary import build_clinical_summary
 from n1_compare import run_n1_compare as _run_n1_compare
 from fhir_export import build_fhir_bundle
@@ -328,7 +336,9 @@ def _parse_omi_file(path: Path) -> Optional[Dict[str, Any]]:
             "quality_warnings": quality_warnings,
             "quality": ui_quality_band(parser_confidence),
             "low_quality_excerpt": parser_confidence < LOW_QUALITY_THRESHOLD,
-        } if date_str and signals else None
+        # Keep dated zero-signal days: absence is a real control observation for
+        # rate denominators and next-calendar-day comparisons.
+        } if date_str else None
     except Exception:
         return None
 
@@ -537,13 +547,27 @@ def _enrich_correlations(entries: List[Dict], temporal: List[Dict]) -> List[Dict
                 effect_entry = e
             cites.append(_cite_for_entry(effect_entry, c.get("effect", "")))
         c["citations"] = cites[:2]
-        stat = _confidence_from_samples(len(c.get("example_dates", [])))
+        support_n = int(
+            c.get("exposure_count")
+            or c.get("cause_day_count")
+            or len(c.get("example_dates", []))
+        )
+        stat = _confidence_from_samples(support_n)
+        q_value = c.get("q_value")
+        if q_value is not None:
+            stat *= max(0.35, 1.0 - min(float(q_value), 1.0))
         if cites:
             avg_pc = sum(cite.get("parser_confidence", 0.75) for cite in cites) / len(cites)
         else:
             avg_pc = 0.5
         c["parser_confidence"] = round(avg_pc, 3)
         c["confidence"] = blend_statistical_confidence(stat, avg_pc)
+        c.setdefault("evidence_grade", "exploratory")
+        c["confidence_interpretation"] = (
+            "Conservative evidence-strength score combining support, FDR result, and parser quality; "
+            "not a probability that the relationship is true."
+        )
+        c["causal_interpretation"] = False
     return temporal
 
 
@@ -557,138 +581,15 @@ def _enrich_anomalies(entries: List[Dict], anomalies: List[Dict]) -> List[Dict]:
     return anomalies
 
 
-def _sleep_quality(entry: Dict[str, Any]) -> str:
-    if entry.get("sleep_quality"):
-        return entry["sleep_quality"]
-    text = entry.get("snippet", "")
-    if SLEEP_POOR_RE.search(text):
-        return "poor"
-    if SLEEP_GOOD_RE.search(text):
-        return "good"
-    return "unknown"
-
-
 def _confidence_from_samples(n: int, min_for_high: int = 5) -> float:
-    if n <= 0:
-        return 0.15
-    if n >= min_for_high:
-        return min(0.95, 0.55 + 0.08 * n)
-    return round(0.25 + 0.12 * n, 2)
+    """Legacy evidence-completeness score, not a probability of correctness."""
+    return evidence_completeness(n)
 
 
 def _simulate_whatif_core(entries: List[Dict], scenario: Dict[str, Any]) -> Dict[str, Any]:
-    duration = int(scenario.get("duration_days", 14))
-    targets = scenario.get("target_signals") or ["mood_low", "stress", "symptom_pain"]
-    intervention = scenario.get("intervention", "consistent_sleep_7_5h")
-
-    by_date: Dict[str, Dict] = {}
-    for e in entries:
-        d = e.get("date")
-        if d:
-            by_date[d] = e
-
-    dates = sorted(by_date.keys())
-    if len(dates) < 7:
-        return {
-            "intervention": intervention,
-            "duration_days": duration,
-            "projected_outcomes": [],
-            "based_on": {"similar_periods": 0, "days_analyzed": len(dates)},
-            "confidence": 0.1,
-            "disclaimer": DISCLAIMER,
-            "note": "Not enough historical days for a reliable projection.",
-        }
-
-    # Day-after rates following good vs poor sleep nights
-    after_poor = defaultdict(int)
-    after_good = defaultdict(int)
-    poor_n = good_n = 0
-
-    for i, d in enumerate(dates[:-1]):
-        sq = _sleep_quality(by_date[d])
-        nxt = dates[i + 1]
-        nxt_signals = set(by_date[nxt].get("signals", []))
-        if sq == "poor":
-            poor_n += 1
-            for sig in targets:
-                if sig in nxt_signals:
-                    after_poor[sig] += 1
-        elif sq == "good":
-            good_n += 1
-            for sig in targets:
-                if sig in nxt_signals:
-                    after_good[sig] += 1
-
-    # Current baseline: rate on day after any sleep mention
-    current_after = defaultdict(int)
-    sleep_days = 0
-    for i, d in enumerate(dates[:-1]):
-        if "sleep" in by_date[d].get("signals", []):
-            sleep_days += 1
-            nxt_signals = set(by_date[dates[i + 1]].get("signals", []))
-            for sig in targets:
-                if sig in nxt_signals:
-                    current_after[sig] += 1
-
-    projected = []
-    citations = []
-    for sig in targets:
-        rate_poor = after_poor[sig] / poor_n if poor_n else None
-        rate_good = after_good[sig] / good_n if good_n else None
-        rate_now = current_after[sig] / sleep_days if sleep_days else 0
-
-        if rate_poor is not None and rate_good is not None and rate_poor > rate_good:
-            delta_pct = round((rate_good - rate_poor) / rate_poor * 100, 1)
-            projected.append({
-                "signal": sig,
-                "current_day_after_rate": round(rate_now, 3),
-                "projected_day_after_rate": round(rate_good, 3),
-                "change_percent": delta_pct,
-                "direction": "decrease" if delta_pct < 0 else "increase",
-            })
-        elif rate_now > 0:
-            projected.append({
-                "signal": sig,
-                "current_day_after_rate": round(rate_now, 3),
-                "projected_day_after_rate": round(max(0, rate_now * 0.85), 3),
-                "change_percent": -15.0,
-                "direction": "decrease",
-                "note": "Conservative estimate — limited good/poor sleep contrast in data",
-            })
-
-    # Collect example citations from poor-sleep -> target lag-1 days
-    for i, d in enumerate(dates[:-1]):
-        if _sleep_quality(by_date[d]) != "poor":
-            continue
-        nxt = dates[i + 1]
-        nxt_entry = by_date[nxt]
-        if any(s in nxt_entry.get("signals", []) for s in targets):
-            citations.append({
-                "cause_date": d,
-                "effect_date": nxt,
-                "excerpt": nxt_entry.get("snippet", "")[:200],
-            })
-        if len(citations) >= 3:
-            break
-
-    similar = min(good_n, poor_n)
-    conf = _confidence_from_samples(similar)
-
-    return {
-        "intervention": intervention,
-        "duration_days": duration,
-        "projected_outcomes": projected,
-        "based_on": {
-            "similar_periods": similar,
-            "good_sleep_nights": good_n,
-            "poor_sleep_nights": poor_n,
-            "days_analyzed": len(dates),
-            "method": "Compare day-after signal rates following good vs poor sleep nights in your history",
-        },
-        "confidence": conf,
-        "sources": citations,
-        "disclaimer": DISCLAIMER,
-    }
+    result = compute_historical_sleep_contrasts(entries, scenario)
+    result["disclaimer"] = DISCLAIMER
+    return result
 
 # Apple Health (kept from previous)
 def _find_apple_export() -> Optional[Path]:
@@ -743,36 +644,12 @@ def _build_timeseries(entries: List[Dict]) -> Dict[str, Any]:
     return {"by_date": by_date, "date_list": date_list, "signal_series": signal_series}
 
 def _compute_temporal_correlations(ts: Dict, max_lag: int = 3) -> List[Dict]:
-    by_date = ts["by_date"]
-    date_list = ts["date_list"]
-    results = []
-    signals = list(SIGNAL_PATTERNS.keys())
-    for a in signals:
-        for b in signals:
-            if a == b: continue
-            for lag in range(1, max_lag + 1):
-                co = 0
-                a_count = 0
-                for i, d in enumerate(date_list):
-                    if a in by_date.get(d, set()):
-                        a_count += 1
-                        lag_idx = i + lag
-                        if lag_idx < len(date_list):
-                            lag_d = date_list[lag_idx]
-                            if b in by_date.get(lag_d, set()):
-                                co += 1
-                if a_count == 0: continue
-                prob = co / a_count
-                base_prob = sum(1 for d in date_list if b in by_date.get(d, set())) / max(len(date_list), 1)
-                lift = prob / base_prob if base_prob > 0 else 0
-                if lift > 1.2:
-                    results.append({
-                        "cause": a, "effect": b, "lag": lag,
-                        "probability": round(prob, 3),
-                        "lift_ratio": round(lift, 2),
-                        "example_dates": [d for i, d in enumerate(date_list) if i + lag < len(date_list) and a in by_date.get(d, set())][:3]
-                    })
-    return sorted(results, key=lambda x: x["lift_ratio"], reverse=True)[:15]
+    return compute_temporal_associations(
+        ts["by_date"],
+        ts["date_list"],
+        SIGNAL_PATTERNS.keys(),
+        max_lag=max_lag,
+    )
 
 def _compute_baseline_stats(ts: Dict, entries: Optional[List[Dict]] = None) -> Dict[str, Any]:
     """Personal baseline bands when enough data; fallback to simple frequency."""
@@ -860,7 +737,7 @@ def analyze_lifestyle_patterns(time_range: str = "last_90_days") -> Dict[str, An
     ts = _build_timeseries(entries)
     by_date = ts["by_date"]
     temporal_raw = _compute_temporal_correlations(ts)
-    temporal = _enrich_correlations(entries, apply_fdr(add_pvalues(temporal_raw, len(by_date))))
+    temporal = _enrich_correlations(entries, temporal_raw)
     smart = _smart_analysis_core(entries, temporal)
     # Re-rank correlations with personal intelligence
     if smart.get("ranked_correlations"):
@@ -984,7 +861,10 @@ def find_correlation(metric_a: str = "sleep", metric_b: str = "stress", lag: int
 @mcp.tool()
 def simulate_whatif(scenario: dict) -> Dict[str, Any]:
     """
-    Project lifestyle signal changes if an intervention is applied, based on YOUR historical patterns.
+    Compare historical outcomes after good vs poor sleep periods.
+
+    This tool preserves its original public name for compatibility. Results are
+    observational associations with uncertainty, never causal forecasts.
 
     Example scenario:
       {"intervention": "consistent_sleep_7_5h", "duration_days": 14,
@@ -1142,8 +1022,9 @@ def generate_doctor_report(format: str = "markdown", include_whatif: bool = True
         lines.append(f"- **{c['cause']} → {c['effect']}** (lag {c['lag']}d, lift {c['lift_ratio']}, conf {c.get('confidence')})")
         for cite in c.get("citations", [])[:1]:
             lines.append(f"  > {cite.get('date')}: {cite.get('excerpt', '')[:120]}")
-    if whatif.get("projected_outcomes"):
-        lines += ["", "## What-If", json.dumps(whatif["projected_outcomes"], ensure_ascii=False, indent=2)]
+    contrasts = whatif.get("historical_contrasts") or whatif.get("projected_outcomes") or []
+    if contrasts:
+        lines += ["", "## Historical contrasts (exploratory, non-causal)", json.dumps(contrasts, ensure_ascii=False, indent=2)]
     lines += ["", f"**{DISCLAIMER}**"]
     return "\n".join(lines)
 

@@ -13,7 +13,11 @@ function humanizeTag(t: string): string {
   return t.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function FrameGlasses() {
+type Props = {
+  compact?: boolean;
+};
+
+export function FrameGlasses({ compact = false }: Props) {
   const [data, setData] = useState<FrameGlassesResponse | null>(null);
 
   useEffect(() => {
@@ -31,7 +35,7 @@ export function FrameGlasses() {
   const location = Object.entries(data.location_distribution ?? {});
 
   return (
-    <div className="card frame-glasses">
+    <div className={compact ? "card frame-glasses compact" : "card frame-glasses"}>
       <div className="card-header">
         <div>
           <p className="eyebrow">Vision lifestyle capture</p>
@@ -39,10 +43,12 @@ export function FrameGlasses() {
         </div>
         <Glasses size={18} />
       </div>
-      <p className="card-lede">
-        Brilliant Labs Frame glasses capture lifestyle photos in the background. Vision analysis
-        extracts activity, environment, and habit patterns — all on-device.
-      </p>
+      {!compact && (
+        <p className="card-lede">
+          Brilliant Labs Frame glasses capture lifestyle photos in the background. Vision analysis
+          extracts activity, environment, and habit patterns — all on-device.
+        </p>
+      )}
 
       <div className="stats-row compact">
         <div className="stat-card"><span><Camera size={12} style={{ verticalAlign: -2, marginRight: 4 }} />Captures</span><strong>{data.captures ?? 0}</strong></div>
@@ -50,7 +56,7 @@ export function FrameGlasses() {
         {location[0] && <div className="stat-card"><span><MapPin size={12} style={{ verticalAlign: -2, marginRight: 4 }} />Location</span><strong>{humanizeTag(location[0][0])}</strong></div>}
       </div>
 
-      {topTags.length > 0 && (
+      {!compact && topTags.length > 0 && (
         <div className="chips">
           {topTags.slice(0, 6).map(([tag, count]) => (
             <span key={tag} className="chip chip-muted">{humanizeTag(tag)} · {count}</span>
@@ -65,10 +71,12 @@ export function FrameGlasses() {
         </div>
       )}
 
-      <div className="cs-local">
-        <Glasses size={13} style={{ verticalAlign: -2, marginRight: 6 }} />
-        Vision analysis runs locally. Photos stay on-device; export only on approval.
-      </div>
+      {!compact && (
+        <div className="cs-local">
+          <Glasses size={13} style={{ verticalAlign: -2, marginRight: 6 }} />
+          Vision analysis runs locally. Photos stay on-device; export only on approval.
+        </div>
+      )}
     </div>
   );
 }

@@ -6,6 +6,11 @@ const base = process.env.VITE_BASE_PATH ?? "/";
 export default defineConfig({
   base,
   plugins: [react()],
+  test: {
+    environment: "jsdom",
+    globals: true,
+    setupFiles: ["./src/test/setup.ts"]
+  },
   server: {
     port: 5173,
     allowedHosts: true,

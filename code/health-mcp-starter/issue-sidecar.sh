@@ -5,7 +5,8 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1091
 source "$ROOT/scripts/venv-python.sh"
 NAME="${1:-sleep-stress-sidecar}"
-BUNDLE="$ROOT/sidecars/$NAME"
+BUNDLE_ROOT="${VITASIDE_SIDECAR_DIR:-$ROOT/sidecars}"
+BUNDLE="$BUNDLE_ROOT/$NAME"
 MANIFEST="$BUNDLE/manifest.yaml"
 CONDITION_PACK=""
 EXTRA_TOOLS=""
@@ -53,6 +54,9 @@ azure:
 esac
 
 mkdir -p "$BUNDLE"
+if [[ -n "${VITASIDE_SIDECAR_DIR:-}" ]]; then
+  chmod 700 "$BUNDLE_ROOT" "$BUNDLE" 2>/dev/null || true
+fi
 
 VAULT="${OMI_VAULT_PATH:-$ROOT/demo-data/vault}"
 ISSUER="${VITASIDE_ISSUER:-doctor@example.com}"
@@ -109,6 +113,9 @@ server:
   command: $PYTHON
   args: ["$ROOT/health-pattern-mcp.py"]
 EOF
+if [[ -n "${VITASIDE_SIDECAR_DIR:-}" ]]; then
+  chmod 600 "$MANIFEST" 2>/dev/null || true
+fi
 
 echo "=== VitaSide Sidecar Issued ==="
 echo "Name:   $NAME"

@@ -51,7 +51,12 @@ def main() -> None:
     
     w = m.simulate_whatif({"duration_days": 14, "target_signals": ["mood_low", "stress"]})
     check("whatif has outcomes", len(w.get("projected_outcomes", [])) > 0)
-    check("whatif confidence", w.get("confidence", 0) > 0.3)
+    check("whatif confidence bounded", 0 <= w.get("confidence", 0) <= 0.8)
+    check("whatif non-causal semantics", w.get("causal_interpretation") is False)
+    check(
+        "whatif evidence metadata",
+        all(p.get("estimate_type") == "historical_association_not_prediction" for p in w.get("projected_outcomes", [])),
+    )
     
     c = m.combine_omi_and_apple()
     check("omi-apple merge overlap", c.get("overlap_days", 0) > 0)
@@ -135,11 +140,15 @@ def main() -> None:
     
     # Azure contract (stub mode — no credentials required)
     m._MANIFEST = None
-    os.environ["VITASIDE_MANIFEST"] = str(ROOT / "sidecars/azure-hybrid-sidecar/manifest.yaml")
-    if not (ROOT / "sidecars/azure-hybrid-sidecar/manifest.yaml").exists():
-        import subprocess
-
-        subprocess.run(["bash", str(ROOT / "issue-sidecar.sh"), "azure-hybrid-sidecar"], check=True, cwd=ROOT)
+    azure_manifest = ROOT / "sidecars/azure-hybrid-sidecar/manifest.yaml"
+    subprocess.run(
+        ["bash", str(ROOT / "issue-sidecar.sh"), "azure-hybrid-sidecar"],
+        check=True,
+        cwd=ROOT,
+        env={**os.environ, "OMI_VAULT_PATH": str(demo_vault)},
+        capture_output=True,
+    )
+    os.environ["VITASIDE_MANIFEST"] = str(azure_manifest)
     contract = m.get_azure_contract()
     check("azure contract version", contract.get("contract_version") == "1.0")
     check("azure services map", set(contract.get("azure_services", {}).keys()) >= {"storage", "ai", "functions"})
@@ -149,6 +158,10 @@ def main() -> None:
     check("azure enhance stub", enh.get("source") in ("local_stub", "local_narrative_engine", "azure_openai") and bool(enh.get("narrative")))
     share = m.azure_share_report(user_consent=True, ttl_hours=48)
     check("azure share stub", share and ("upload_token_preview" in share or share.get("share_url")))
+
+    # Restore the core sidecar before the remaining local-only acceptance checks.
+    os.environ["VITASIDE_MANIFEST"] = str(ROOT / "sidecars/sleep-stress-sidecar/manifest.yaml")
+    m._MANIFEST = None
     
     ds = m.list_data_sources()
     ids = [s.get("id") for s in (ds.get("sources") or ds.get("catalog") or [])]
@@ -200,6 +213,8 @@ def main() -> None:
             "/api/clinical-summary",
             "/api/n1-compare?exposure_signal=stress&outcome_signal=mood_low",
             "/api/next-steps?condition_id=migraine",
+            "/api/action-loop",
+            "/api/pilot",
         ]
         for path in startup_paths:
             response = client.get(path)
@@ -217,6 +232,8 @@ def main() -> None:
         check("API openapi briefing 500", "500" in briefing_responses)
         skin_responses = schema["paths"]["/api/analyze-skin-photo"]["post"].get("responses", {})
         check("API openapi skin consent 400", "400" in skin_responses)
+        action_start_responses = schema["paths"]["/api/action-loop/start"]["post"].get("responses", {})
+        check("API openapi action-loop evidence gate 400", "400" in action_start_responses)
 
         missing_report = client.get("/api/reports/nonexistent.html")
         check(

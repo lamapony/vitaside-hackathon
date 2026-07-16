@@ -1,13 +1,13 @@
 # Runtime dependencies for VitaSide health-pattern MCP server.
 # Python 3.10+ required (uses datetime.date.fromisoformat, typing | unions in some modules).
-mcp>=1.2.0,<2.0
-pandas>=2.0,<3.0
-numpy>=1.24,<3.0
-scipy>=1.10,<2.0
-PyYAML>=6.0,<7.0
-fastapi>=0.111,<0.120
-uvicorn[standard]>=0.30,<1.0
+mcp==1.28.1
+pandas==2.3.3
+numpy==2.5.0
+scipy==1.18.0
+PyYAML==6.0.3
+fastapi==0.119.1
+uvicorn[standard]==0.49.0
 # Image processing for the optional skin photo ABCDE observation tool.
-pillow>=10.0,<12.0
+pillow==11.3.0
 # Multipart form support for file uploads (skin photo endpoint).
-python-multipart>=0.0.9,<0.1
+python-multipart==0.0.32

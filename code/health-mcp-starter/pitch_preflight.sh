@@ -7,6 +7,7 @@ source "$ROOT/scripts/venv-python.sh"
 cd "$ROOT"
 export OMI_VAULT_PATH="${OMI_VAULT_PATH:-$ROOT/demo-data/vault}"
 export VITASIDE_MANIFEST="${VITASIDE_MANIFEST:-$ROOT/sidecars/sleep-stress-sidecar/manifest.yaml}"
+export VITASIDE_DISABLE_CODEBASE_MEMORY="${VITASIDE_DISABLE_CODEBASE_MEMORY:-1}"
 
 RED='\033[31m'; GRN='\033[32m'; YLW='\033[33m'; NC='\033[0m'
 pass() { echo -e "${GRN}✓${NC} $1"; }

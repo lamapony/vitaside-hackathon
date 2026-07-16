@@ -47,10 +47,10 @@ def generate_visit_questions(
         questions.append({
             "topic": "sleep experiment",
             "question": (
-                f"If I stabilize sleep, my own history suggests {_label(p.get('signal', ''))} "
-                f"could shift ~{abs(p.get('change_percent', 0)):.0f}% "
+                f"My own history shows {_label(p.get('signal', ''))} differed by "
+                f"~{abs(float(p.get('change_percent') or 0)):.0f}% after good vs poor sleep "
                 f"(based on {based.get('good_sleep_nights', 0)} good vs {based.get('poor_sleep_nights', 0)} poor nights). "
-                "Is a 2-week sleep focus reasonable to try?"
+                "This is exploratory, not causal. Is a 2-week tracked sleep experiment reasonable to try?"
             ),
             "evidence": (whatif.get("sources") or [{}])[0].get("excerpt", "")[:120],
             "evidence_date": (whatif.get("sources") or [{}])[0].get("cause_date", ""),

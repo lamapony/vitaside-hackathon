@@ -1,17 +1,32 @@
-import { Briefing, NextStep, Sidecar, UserContext } from "../api";
+import { ActionLoopResponse, Briefing, NextStep, PilotResponse, Sidecar, TimelineEntry, UserContext } from "../api";
+import { ActionLoopCard } from "../components/ActionLoopCard";
+import { PilotCard } from "../components/PilotCard";
 import { NextStepsPanel } from "../components/NextStepsPanel";
 import { WelcomeHero } from "../components/WelcomeHero";
 import { DemoGuide } from "../components/DemoGuide";
 import { ConnectedSources } from "../components/ConnectedSources";
 import { FrameGlasses } from "../components/FrameGlasses";
+import { SignalTrendChart } from "../components/SignalTrendChart";
 import type { TabId } from "../components/Sidebar";
-import { ArrowRight, Lightbulb, User } from "lucide-react";
+import { Activity, ArrowRight, User } from "lucide-react";
 
 type Props = {
   briefing?: Briefing;
   sidecar?: Sidecar;
   context?: UserContext;
   nextSteps: NextStep[];
+  actionLoop?: ActionLoopResponse;
+  actionLoopBusy?: boolean;
+  actionLoopError?: string;
+  onStartAction: () => void | Promise<void>;
+  onCheckInAction: (status: "done" | "not_today") => void | Promise<void>;
+  onCloseAction: (helpfulnessRating: number) => void | Promise<void>;
+  pilot?: PilotResponse;
+  pilotBusy?: boolean;
+  pilotError?: string;
+  onEnrollPilot: () => void | Promise<void>;
+  onWithdrawPilot: () => void | Promise<void>;
+  timelineEntries?: TimelineEntry[];
   pendingSuggestions: number;
   onNavigate: (tab: TabId) => void;
 };
@@ -27,7 +42,26 @@ function profileCompleteness(context?: UserContext) {
   return { items, filled: items.filter((i) => i.done).length, total: items.length };
 }
 
-export function Dashboard({ briefing, sidecar, context, nextSteps, pendingSuggestions, onNavigate }: Props) {
+export function Dashboard({
+  briefing,
+  sidecar,
+  context,
+  nextSteps,
+  actionLoop,
+  actionLoopBusy,
+  actionLoopError,
+  onStartAction,
+  onCheckInAction,
+  onCloseAction,
+  pilot,
+  pilotBusy,
+  pilotError,
+  onEnrollPilot,
+  onWithdrawPilot,
+  timelineEntries = [],
+  pendingSuggestions,
+  onNavigate,
+}: Props) {
   const insights = briefing?.top_insights ?? [];
   const secondary = insights.slice(1, 3);
   const profile = context?.profile;
@@ -46,10 +80,6 @@ export function Dashboard({ briefing, sidecar, context, nextSteps, pendingSugges
         onPrimaryAction={primaryStep ? () => onNavigate(primaryStep.tab as TabId) : undefined}
       />
 
-      <ConnectedSources />
-
-      <FrameGlasses />
-
       {isNewUser && (
         <div className="onboarding-banner">
           <div>
@@ -65,31 +95,70 @@ export function Dashboard({ briefing, sidecar, context, nextSteps, pendingSugges
         </div>
       )}
 
-      <div className="grid grid-2 dashboard-grid">
-        <NextStepsPanel steps={nextSteps} onNavigate={onNavigate} />
-
-        <div className="dashboard-side">
-          {secondary.length > 0 && (
-            <div className="card">
-              <div className="card-header">
-                <div className="card-title">More observations</div>
-                <Lightbulb size={18} />
+      <div className="dashboard-workspace">
+        <div className="dashboard-evidence">
+          {timelineEntries.length > 0 && (
+            <section className="trend-section">
+              <div className="section-heading-row">
+                <div>
+                  <p className="eyebrow">Recent movement</p>
+                  <h2>Your timeline at a glance</h2>
+                </div>
+                <Activity size={18} />
               </div>
-              <div className="insight-grid compact">
+              <SignalTrendChart entries={timelineEntries} activeSignal="all" />
+            </section>
+          )}
+
+          {secondary.length > 0 && (
+            <section className="observation-section">
+              <div className="section-heading-row">
+                <div>
+                  <p className="eyebrow">Also observed</p>
+                  <h2>Supporting patterns</h2>
+                </div>
+                <button type="button" className="action-link" onClick={() => onNavigate("smart")}>
+                  Open analysis <ArrowRight size={14} />
+                </button>
+              </div>
+              <div className="observation-list">
                 {secondary.map((ins) => (
-                  <div key={ins.headline} className="insight-card compact">
-                    <div className="insight-headline">{ins.headline}</div>
-                    <div className="meta">{ins.detail}</div>
+                  <div key={ins.headline} className="observation-row">
+                    <span className="observation-dot" />
+                    <div>
+                      <strong>{ins.headline}</strong>
+                      <p>{ins.detail}</p>
+                    </div>
                   </div>
                 ))}
               </div>
-              <button type="button" className="action-link" onClick={() => onNavigate("smart")}>
-                Open pattern analysis <ArrowRight size={14} />
-              </button>
-            </div>
+            </section>
           )}
 
-          <div className="card">
+          <FrameGlasses compact />
+        </div>
+
+        <aside className="dashboard-rail">
+          <PilotCard
+            state={pilot}
+            busy={pilotBusy}
+            error={pilotError}
+            onEnroll={onEnrollPilot}
+            onWithdraw={onWithdrawPilot}
+            onOpenSources={() => onNavigate("datasources")}
+          />
+          <ActionLoopCard
+            state={actionLoop}
+            busy={actionLoopBusy}
+            error={actionLoopError}
+            onStart={onStartAction}
+            onCheckIn={onCheckInAction}
+            onClose={onCloseAction}
+          />
+          <NextStepsPanel steps={nextSteps} onNavigate={onNavigate} />
+          <ConnectedSources compact />
+
+          <div className="card profile-card">
             <div className="card-header">
               <div className="card-title">Your profile</div>
               <User size={18} />
@@ -114,23 +183,7 @@ export function Dashboard({ briefing, sidecar, context, nextSteps, pendingSugges
               {pendingSuggestions > 0 ? `Review ${pendingSuggestions} suggestions` : "Update context"}
             </button>
           </div>
-
-          <div className="card subtle-card">
-            <div className="card-header">
-              <div className="card-title">Why not ChatGPT?</div>
-            </div>
-            {briefing?.vs_generic_llm && briefing.vs_generic_llm.length > 0 ? (
-              <ul className="vs-llm-list">
-                {briefing.vs_generic_llm.map((point, i) => (
-                  <li key={i}>{point}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="meta">Every claim cites a dated excerpt from your own notes. Cloud is opt-in only.</p>
-            )}
-            {briefing?.vs_llm_note && <p className="meta meta-block">{briefing.vs_llm_note}</p>}
-          </div>
-        </div>
+        </aside>
       </div>
     </section>
   );

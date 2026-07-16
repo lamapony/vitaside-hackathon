@@ -200,11 +200,15 @@ def build_payload(
         local_summary["vs_llm_note"] = briefing.get("vs_llm_note", "")
 
     if policy["include_whatif"] and whatif:
+        contrasts = whatif.get("historical_contrasts") or whatif.get("projected_outcomes") or []
         local_summary["whatif"] = {
             "intervention": whatif.get("intervention"),
             "duration_days": whatif.get("duration_days"),
             "confidence": whatif.get("confidence"),
-            "projected_outcomes": (whatif.get("projected_outcomes") or [])[:5],
+            "confidence_interpretation": whatif.get("confidence_interpretation"),
+            "historical_contrasts": contrasts[:5],
+            "estimate_type": "historical_association_not_prediction",
+            "causal_interpretation": False,
             "disclaimer": whatif.get("disclaimer", ""),
         }
 
@@ -286,8 +290,16 @@ def validate_outbound(payload: Dict[str, Any]) -> List[str]:
     if not payload.get("consent", {}).get("granted"):
         violations.append("consent not granted")
     blob = json.dumps(payload, ensure_ascii=False).lower()
-    for forbidden in ("/users/", "omi_vault_path", "050 daily omi/conversations", ".md"):
-        if forbidden in blob and forbidden != ".md":
+    for forbidden in (
+        "/users/",
+        "\\\\users\\\\",
+        "/home/",
+        "file://",
+        "omi_vault_path",
+        "050 daily omi/conversations",
+        ".md",
+    ):
+        if forbidden in blob:
             violations.append(f"forbidden token in payload: {forbidden}")
     ls = payload.get("local_summary", {})
     for c in ls.get("temporal_correlations", []):

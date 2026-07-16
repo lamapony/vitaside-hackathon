@@ -1,9 +1,8 @@
 # VitaSide — Local-First Health Intelligence
 
-> **Frozen (June 2026)** — stable, tested, not actively maintained.  
-> Handoff: [STATUS.md](STATUS.md) · Agent setup: [docs/AGENT-ONBOARDING.md](docs/AGENT-ONBOARDING.md)
+> **Production-hardening active (July 2026).** Current gates and limitations: [STATUS.md](STATUS.md). Agent setup: [docs/AGENT-ONBOARDING.md](docs/AGENT-ONBOARDING.md).
 
-Local-first agent sidecar: Omi notes, Apple Health, Frame glasses, doctor devices → pattern analysis with citations → doctor-ready summaries. **No cloud by default.**
+Local-first personal health assistant: Omi notes, Apple Health, Frame glasses, doctor devices → cited personal patterns → one small action, daily check-ins, and doctor-ready summaries. **No cloud by default. No diagnoses or treatment promises.**
 
 ## Quick start
 
@@ -11,8 +10,9 @@ Local-first agent sidecar: Omi notes, Apple Health, Frame glasses, doctor device
 git clone https://github.com/lamapony/vitaside-hackathon.git
 cd vitaside-hackathon
 make install          # venv + demo vault + sidecar
-make test             # 67 acceptance checks — should pass
+make ci               # backend, UI, architecture, coverage, acceptance
 make serve-ui         # http://127.0.0.1:5173
+./scripts/vitaside pilot "/path/to/private/vault"  # real-data field pilot
 ```
 
 All commands: `make help` or `./scripts/vitaside help`
@@ -31,8 +31,12 @@ All commands: `make help` or `./scripts/vitaside help`
 |------|---------|
 | Verify | `make test` |
 | Unit tests | `make pytest` |
+| Full production gate | `make ci` |
+| Live UI/API smoke | `make smoke` |
 | Full CLI demo | `make demo` |
+| 3-user field pilot | [docs/PILOT-3-USERS.md](docs/PILOT-3-USERS.md) |
 | Local dashboard | `make serve-ui` |
+| Start real-data pilot | `./scripts/vitaside pilot "/path/to/private/vault"` |
 | Rebuild Pages | `make pages` |
 | MCP config file | `make mcp-config` |
 
@@ -48,7 +52,7 @@ All commands: `make help` or `./scripts/vitaside help`
 | `vault/` | Architecture & privacy contracts |
 | `plan/` | Sprint history (historical) |
 
-## Real data (when resuming)
+## Real data
 
 ```bash
 export OMI_VAULT_PATH="$HOME/Documents/Obsidian Vault"
@@ -61,9 +65,14 @@ make mcp-config # writes mcp-config.local.json for Cursor/Hermes
 ## Key docs
 
 - [STATUS.md](STATUS.md) — snapshot, tests, limitations
+- [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) — 8.3/10 audit, scope, evidence, remaining P2 work
 - [docs/README.md](docs/README.md) — documentation index
 - [docs/AGENT-ONBOARDING.md](docs/AGENT-ONBOARDING.md) — connect an agent
+- [docs/PILOT-3-USERS.md](docs/PILOT-3-USERS.md) — run and verify the 14-day, three-user local pilot
 - [code/health-mcp-starter/README.md](code/health-mcp-starter/README.md) — MCP tools + UI
+- [code/health-mcp-starter/ARCHITECTURE.md](code/health-mcp-starter/ARCHITECTURE.md) — dependency boundaries and migration path
 - [CONTRIBUTING.md](CONTRIBUTING.md) — fork guidelines
+
+Statistical outputs are observational, include support/uncertainty and multiple-comparison adjustment, and are never presented as causal forecasts.
 
 MIT License · **Not a medical device** — visit prep patterns only.

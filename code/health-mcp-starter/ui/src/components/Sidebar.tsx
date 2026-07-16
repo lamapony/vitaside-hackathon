@@ -61,11 +61,11 @@ export function Sidebar({ active, onChange, pendingSuggestions = 0, displayName 
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
-        <div className="brand-mark">VS</div>
+        <div className="brand-mark">V</div>
         <div>
           <strong>VitaSide</strong>
           <div className="brand-subtitle">
-            {displayName ? `for ${displayName}` : "Your patterns, processed locally"}
+            {displayName ? `Private briefing for ${displayName}` : "Private health briefing"}
           </div>
         </div>
       </div>
@@ -80,12 +80,10 @@ export function Sidebar({ active, onChange, pendingSuggestions = 0, displayName 
                 type="button"
                 className={active === item.id ? "nav-item active" : "nav-item"}
                 onClick={() => onChange(item.id)}
+                title={item.hint}
               >
                 <span className="icon">{item.icon}</span>
-                <div style={{ flex: 1 }}>
-                  <div>{item.label}</div>
-                  <div className="nav-hint">{item.hint}</div>
-                </div>
+                <span className="nav-label">{item.label}</span>
                 {item.id === "context" && pendingSuggestions > 0 && (
                   <span className="badge">{pendingSuggestions}</span>
                 )}
@@ -99,7 +97,10 @@ export function Sidebar({ active, onChange, pendingSuggestions = 0, displayName 
         <button type="button" className="demo-tour-link" onClick={openDemoGuide}>
           <I.MapPin size={13} /> Demo tour — what to look at
         </button>
-        <span>Data stays on your Mac · sidecar audit · no cloud by default</span>
+        <div className="privacy-status">
+          <i />
+          <span><strong>Local & private</strong>Data stays on your Mac</span>
+        </div>
       </div>
     </aside>
   );

@@ -17,7 +17,7 @@ The sidecar runs locally, has scoped access, collaborates with the main agent, a
 ```yaml
 name: "sleep-stress-metabolism-sidecar"
 version: "0.1"
-description: "Analyzes correlations between sleep, activity, stress from voice + biometrics. Supports what-if simulations."
+description: "Analyzes observational associations between sleep, activity, and stress from voice + biometrics. Historical contrasts include uncertainty and are not forecasts."
 issuer: "doctor@example.com"  # or template
 ttl: "30d"  # or ISO date
 allowed_scopes:

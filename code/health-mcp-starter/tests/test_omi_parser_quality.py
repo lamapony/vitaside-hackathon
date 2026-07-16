@@ -69,3 +69,15 @@ def test_demo_vault_regression(mcp_mod):
     sample = next(p for p in demo_dir.rglob("*.md") if mcp_mod._parse_omi_file(p))
     row = mcp_mod._parse_omi_file(sample)
     assert row and row.get("parser_confidence") is not None
+
+
+def test_dated_note_without_detected_signals_is_kept_as_control(mcp_mod, tmp_path):
+    note = tmp_path / "2026-04-01-control.md"
+    note.write_text(
+        "---\ndate: 2026-04-01\n---\nA quiet uneventful day.",
+        encoding="utf-8",
+    )
+    row = mcp_mod._parse_omi_file(note)
+    assert row is not None
+    assert row["date"] == "2026-04-01"
+    assert row["signals"] == []

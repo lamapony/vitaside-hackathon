@@ -183,6 +183,135 @@ export type NextStepsResponse = {
   days_analyzed: number;
 };
 
+export type ActionEvidence = {
+  date: string;
+  quote: string;
+  parser_confidence?: number | null;
+  grade: string;
+  causal_interpretation: false;
+};
+
+export type ActionRecommendation = {
+  id: string;
+  eligible: boolean;
+  headline: string;
+  action: string;
+  detail: string;
+  duration_days: number;
+  evidence: ActionEvidence;
+  reason: string;
+  disclaimer: string;
+};
+
+export type ActionCheckIn = {
+  date: string;
+  status: "done" | "not_today";
+  note?: string;
+};
+
+export type ActiveActionObservation = {
+  id: string;
+  source_id: string;
+  headline: string;
+  action: string;
+  detail: string;
+  evidence: ActionEvidence;
+  started_on: string;
+  review_on: string;
+  checkins: ActionCheckIn[];
+  status: "active" | "review_due";
+  day_number: number;
+  completed_days: number;
+  recorded_days: number;
+  today_checkin?: ActionCheckIn | null;
+  prompt: string;
+};
+
+export type ActionLoopResponse = {
+  active?: ActiveActionObservation | null;
+  recommendation?: ActionRecommendation | null;
+  history_count: number;
+  cadence: { check_in: "daily"; review_after_days: number };
+  privacy: { storage: "local_only"; cloud_sync: false; path_exposed: false };
+  disclaimer: string;
+};
+
+export type PilotProof = {
+  schema: "vitaside-pilot-proof/1.0";
+  participant_id: string;
+  pilot: {
+    enrolled_on: string;
+    ends_on: string;
+    completed_within_14_day_window: boolean;
+  };
+  data: {
+    real_local_data: boolean;
+    participant_attested_real_data: boolean;
+    real_sources: string[];
+    raw_health_data_included: false;
+  };
+  observation: {
+    selected: boolean;
+    seven_day_elapsed: boolean;
+    checkins_recorded: number;
+    completed: boolean;
+    helpfulness_rating?: number | null;
+    completed_within_14_day_window: boolean;
+  };
+  privacy: {
+    local_processing: true;
+    cloud_transfer: false;
+    raw_health_data_exported: false;
+    paths_exported: false;
+  };
+  safety: {
+    evidence_gated: boolean;
+    causal_interpretation: false;
+    diagnostic_recommendation: false;
+    medication_change: false;
+  };
+  qualification: {
+    participant_complete: boolean;
+    helpful: boolean;
+    reasons: string[];
+  };
+  generated_at: string;
+};
+
+export type PilotResponse = {
+  phase:
+    | "not_enrolled"
+    | "needs_real_data"
+    | "needs_observation"
+    | "observing"
+    | "review_due"
+    | "completed"
+    | "withdrawn";
+  participant?: {
+    id: string;
+    enrolled_on: string;
+    ends_on: string;
+    days_remaining: number;
+    withdrawn_on?: string | null;
+  } | null;
+  progress: {
+    consent: boolean;
+    real_local_data: boolean;
+    observation_selected: boolean;
+    seven_day_elapsed: boolean;
+    checkins_recorded: number;
+    helpfulness_recorded: boolean;
+  };
+  proof_ready: boolean;
+  proof?: PilotProof | null;
+  target: { participants: number; minimum_helpful: number };
+  privacy: {
+    storage: "local_only";
+    identity_collected: false;
+    raw_data_exported: false;
+  };
+};
+
 export type DataSourceStatus =
   | "connected"
   | "active"
@@ -229,6 +358,7 @@ export type DataSourcesQuickSetup = {
 };
 
 export type DataSourcesResponse = {
+  data_mode?: string;
   summary: DataSourcesSummary;
   sources: DataSource[];
   quick_setup?: DataSourcesQuickSetup;

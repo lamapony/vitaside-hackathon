@@ -1,6 +1,6 @@
 # Health Patterns MCP Server
 
-> **Parent repo frozen.** See [../../STATUS.md](../../STATUS.md). Agent wiring: [../../docs/AGENT-ONBOARDING.md](../../docs/AGENT-ONBOARDING.md).
+> **Production-hardening active.** See [../../STATUS.md](../../STATUS.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [../../docs/AGENT-ONBOARDING.md](../../docs/AGENT-ONBOARDING.md).
 
 MCP sidecar for Cursor, Hermes, or any stdio MCP host. Analyzes Omi notes + Apple Health (+ multi-source lanes) locally.
 
@@ -9,7 +9,8 @@ MCP sidecar for Cursor, Hermes, or any stdio MCP host. Analyzes Omi notes + Appl
 ```bash
 ./install.sh
 source .venv/bin/activate
-make test          # or: python test_mvp.py
+python test_mvp.py # acceptance and API contract
+make ci            # complete backend + UI production gate
 ./serve-ui.sh      # dashboard http://127.0.0.1:5173
 ```
 
@@ -39,15 +40,35 @@ npx mcporter call --stdio ".venv/bin/python health-pattern-mcp.py" generate_doct
 ```
 
 Opens the local dashboard at `http://127.0.0.1:5173`: top insights with citations,
-manual profile/context, timeline, condition packs (`migraine` / `bipolar`), and
-doctor handoff. API runs locally on `http://127.0.0.1:8787`; raw Omi/Apple data
-is never sent to the network.
+one evidence-gated seven-day observation with daily check-ins, manual profile/context,
+timeline, condition packs (`migraine` / `bipolar`), and doctor handoff. API runs
+locally on `http://127.0.0.1:8787`; raw Omi/Apple data is never sent to the network.
 
 Manual context is stored locally in `local-data/user_context.json`:
 - profile and current focus goal;
 - conditions you want to track;
 - medications and schedule;
 - quick logs like “headache 7/10, took ibuprofen”.
+
+The active observation and check-ins are stored separately in private
+`local-data/action_loop.json`. VitaSide starts it only when an action has a dated,
+readable citation and is not a clinical or medication change. It is an observational
+prompt, never a diagnosis, prediction, or treatment recommendation.
+
+The optional 14-day field-pilot card stores consent and a random participant ID in
+the private state directory (`local-data/pilot.json` for the legacy/default launch).
+It accepts only real local data, requires seven days
+and at least five check-ins, records a 1–5 usefulness rating, and exports no raw
+health text or paths. See [../../docs/PILOT-3-USERS.md](../../docs/PILOT-3-USERS.md).
+
+For a real participant, use the repository-root launcher instead of the demo setup:
+
+```bash
+./scripts/vitaside pilot "/path/to/private/vault"
+```
+
+It rejects demo/repository-contained health data and keeps participant state,
+audit log, and the path-bearing sidecar manifest in a private directory outside Git.
 
 **Auto-fill:** the *My context* tab suggests meds/conditions/goals from Omi notes.
 *Apply to empty fields* fills blanks only; manual edits are tagged `manual` and are not overwritten.
@@ -85,6 +106,7 @@ Then restart Hermes — tools appear as `mcp_health_patterns_*`.
 | `list_data_sources` | What the server can see |
 | `get_clinical_summary` | One-page clinical summary |
 | `run_n1_compare` | N-of-1 exposure vs control days |
+| `simulate_whatif` | Legacy-compatible name for an observational good-vs-poor sleep contrast; not a forecast |
 | `export_fhir_bundle` | PGHD FHIR bundle (binned) |
 
 ### Apple Health
@@ -126,13 +148,16 @@ See `ROADMAP.md` for the full map.
 ## Architecture
 
 ```
-health-pattern-mcp.py
-├── Omi parser → signals: sleep, stress, mood, symptom, …
-├── Apple Health parser → export.xml + demo generator
-├── Scientific layer → correlations, baselines, N-of-1, FHIR
-├── MCP tools + sidecar manifest (scoped read, audit, TTL)
-└── api_server.py → local dashboard UI
+health-pattern-mcp.py        application orchestration + MCP compatibility
+├── analytics_depth.py       counts, uncertainty, Fisher tests, FDR
+├── historical_contrasts.py  observational sleep comparisons (pure domain)
+├── n1_compare.py            explicit within-person association
+├── sidecar_protocol.py      scoped read, TTL, consent and audit adapter
+├── api_server.py            local FastAPI delivery boundary
+└── ui/                      React UI with Vitest component/data tests
 ```
+
+`make architecture` rejects delivery/adapter imports from declared domain modules.
 
 **Not a medical device.** Patterns for self-awareness and visit prep only.
 

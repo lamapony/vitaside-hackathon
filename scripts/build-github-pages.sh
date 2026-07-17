@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build React dashboard for GitHub Pages (demo data, no backend required).
+# Build the public introduction and sample brief for GitHub Pages.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -34,7 +34,7 @@ cat > "$REPO_ROOT/demo.html" <<'EOF'
   <title>VitaSide Demo</title>
 </head>
 <body>
-  <p><a href="./docs/index.html">VitaSide doctor demo dashboard</a></p>
+  <p><a href="./docs/index.html">Open the VitaSide introduction and sample brief</a></p>
 </body>
 </html>
 EOF

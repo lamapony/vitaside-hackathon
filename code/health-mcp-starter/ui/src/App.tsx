@@ -17,6 +17,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { DataSources } from "./pages/DataSources";
 import { DoctorHandoff } from "./pages/DoctorHandoff";
 import { MyContext } from "./pages/MyContext";
+import { PromoPage } from "./pages/PromoPage";
 import { SidecarPage } from "./pages/Sidecar";
 import { Smart } from "./pages/Smart";
 import { Timeline as TimelinePage } from "./pages/Timeline";
@@ -58,10 +59,22 @@ export default function App() {
   const [tab, setTab] = useState<TabId>("dashboard");
   const [activeSignal, setActiveSignal] = useState("all");
   const [demoActive, setDemoActive] = useState(isDemoMode());
+  const [showPromo, setShowPromo] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return isForceDemo() && params.get("view") !== "brief";
+  });
   const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
   const data = useAppData(tab);
 
   useEffect(() => subscribeDemoMode(() => setDemoActive(isDemoMode())), []);
+  useEffect(() => {
+    const syncPublicView = () => {
+      const params = new URLSearchParams(window.location.search);
+      setShowPromo(isForceDemo() && params.get("view") !== "brief");
+    };
+    window.addEventListener("popstate", syncPublicView);
+    return () => window.removeEventListener("popstate", syncPublicView);
+  }, []);
   useEffect(() => {
     const markOnline = () => setOnline(true);
     const markOffline = () => setOnline(false);
@@ -85,8 +98,20 @@ export default function App() {
     await Promise.all([data.refreshNextSteps(), data.refreshActionLoop()]);
   }
 
+  function openSampleBrief() {
+    const next = new URL(window.location.href);
+    next.searchParams.set("view", "brief");
+    window.history.pushState({}, "", next);
+    setShowPromo(false);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
   const pageErrorVisible = tab === "condition" || tab === "datasources" || tab === "smart";
   const ready = !data.loading && !data.fatalError;
+
+  if (showPromo) {
+    return <PromoPage onEnter={openSampleBrief} />;
+  }
 
   return (
     <div className="app-layout">

@@ -19,7 +19,7 @@ Commands:
   demo          Full CLI demo flow
   serve-ui      Local React dashboard + API
   pilot         Validate a real private vault and start the 14-day pilot
-  pages         Build GitHub Pages doctor demo → docs/
+  pages         Build GitHub Pages introduction and sample brief → docs/
   mcp-config    Write mcp-config.local.json from sidecar manifest
   preflight     Pitch / demo preflight checks
   help          This message
